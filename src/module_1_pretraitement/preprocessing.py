@@ -66,11 +66,10 @@ def load_data(path: str = RAW_DATA_PATH, use_synthetic: bool = False) -> pd.Data
 def _generate_synthetic_dataset(n: int = 300) -> pd.DataFrame:
     """Génère un dataset synthétique respectant le schéma du projet."""
     np.random.seed(42)
-    categories = ["Papier", "Plastique", "Verre", "Métal", "Organique"]
+    categories = ["Papier", "Plastique", "Verre", "Métal"]
     sources = ["Usine_A", "Usine_B", "Centre_Tri", "Collecte_Citoyenne"]
 
     labels = np.random.choice(categories, n)
-    # Introduire des NaN sur Poids (~10%) et anomalies sur Volume
     poids = np.where(np.random.rand(n) < 0.10, np.nan, np.random.uniform(5, 200, n))
     volume = np.where(np.random.rand(n) < 0.05, np.random.uniform(1000, 5000, n),
                       np.random.uniform(10, 500, n))
@@ -105,6 +104,7 @@ def explore_dataset(df: pd.DataFrame) -> None:
     print("EXPLORATION DU DATASET")
     print("=" * 60)
     print(f"\nShape : {df.shape}")
+    print(f"\nHead : {df.head()}")
     print("\nTypes des colonnes :")
     print(df.dtypes)
     print("\nValeurs manquantes (%) :")
@@ -136,7 +136,7 @@ def explore_dataset(df: pd.DataFrame) -> None:
         plt.close()
         print("  ✓ fig02_correlation.png sauvegardé")
 
-    # Boxplots pour détecter les outliers
+    # Boxplots globaux (avant nettoyage)
     fig, axes = plt.subplots(2, 3, figsize=(14, 8))
     for ax, col in zip(axes.flatten(), NUM_COLS):
         df[col].dropna().plot(kind="box", ax=ax, title=col)
@@ -145,6 +145,20 @@ def explore_dataset(df: pd.DataFrame) -> None:
     plt.savefig(os.path.join(FIGURES_DIR, "fig03_boxplots.png"), dpi=120)
     plt.close()
     print("  ✓ fig03_boxplots.png sauvegardé")
+
+    # Boxplots par catégorie (pour justifier le traitement par groupe)
+    labeled = df.dropna(subset=[TARGET_COL])
+    if not labeled.empty:
+        fig, axes = plt.subplots(2, 3, figsize=(16, 10))
+        for ax, col in zip(axes.flatten(), NUM_COLS):
+            labeled.boxplot(column=col, by=TARGET_COL, ax=ax)
+            ax.set_title(col)
+            ax.set_xlabel("")
+        plt.suptitle("Boxplots des features par catégorie")
+        plt.tight_layout()
+        plt.savefig(os.path.join(FIGURES_DIR, "fig04_boxplots_par_categorie.png"), dpi=120)
+        plt.close()
+        print("  ✓ fig04_boxplots_par_categorie.png sauvegardé")
 
 
 # =============================================================================
@@ -163,7 +177,6 @@ def classify_missing(df: pd.DataFrame) -> None:
     for col in missing_cols:
         mask = df[col].isnull()
         print(f"\n  {col} — {mask.sum()} NaN ({mask.mean()*100:.1f}%)")
-        # Comparer la moyenne des autres colonnes num. selon la manquance
         for num_col in NUM_COLS:
             if num_col == col:
                 continue
@@ -206,37 +219,173 @@ def compare_imputation_strategies(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # =============================================================================
-# 4. TRAITEMENT DES OUTLIERS
+# 4. TRAITEMENT DES OUTLIERS PAR CATÉGORIE
 # =============================================================================
 
-def handle_outliers(df: pd.DataFrame, method: str = "iqr") -> pd.DataFrame:
+def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Traite les outliers par la méthode IQR (clipping).
+    Traite les outliers par catégorie (Papier, Plastique, Verre, Métal).
+
+    Chaque matériau ayant ses propres caractéristiques physiques, les bornes
+    IQR sont calculées séparément par groupe pour éviter les fausses corrections.
+    Les lignes sans catégorie connue (NaN Categorie) utilisent un IQR global.
+
+    Stratégie par colonne :
+    ─────────────────────────────────────────────────────────────
+    Poids        : négatifs → NaN (impossible physiquement)
+                   puis Winsorization IQR par catégorie
+                   (Verre ~93–268 kg ≠ Papier ~3–27 kg)
+
+    Volume       : négatifs → NaN (impossible physiquement)
+                   puis Winsorization IQR par catégorie
+                   (Verre ~208–515 cm³ ≠ Papier ~0–94 cm³)
+
+    Conductivite : 0.0 → NaN pour Papier/Plastique/Verre
+                   (valeur sentinelle : 69% des données = 0.0 exactement,
+                    seul le Métal est réellement conducteur [0.8–1.0])
+                   Métal : aucun outlier → pas de clipping
+
+    Opacite      : Winsorization IQR par catégorie
+                   (Plastique/Verre transparents [0,1] ≠
+                    Papier/Métal opaques [≈1])
+
+    Rigidite     : aucun traitement
+                   (0 outlier détecté, plage [1–10] propre)
+
+    Prix_Revente : négatifs → NaN (erreur de saisie)
+                   valeurs > 1000 → NaN (sentinelle 9999)
+                   puis Winsorization IQR par catégorie
+                   (Métal ~5–30 € ≠ Papier ~0.15–1.34 €)
+    ─────────────────────────────────────────────────────────────
 
     Parameters
     ----------
     df : pd.DataFrame
-    method : str — 'iqr' uniquement pour l'instant
 
     Returns
     -------
-    pd.DataFrame avec outliers clippés
+    pd.DataFrame avec outliers traités
     """
     print("\n" + "=" * 60)
-    print("TRAITEMENT DES OUTLIERS (IQR Clipping)")
+    print("TRAITEMENT DES OUTLIERS (PAR CATÉGORIE)")
     print("=" * 60)
+
     df_clean = df.copy()
+    categories = df_clean[TARGET_COL].dropna().unique()
+
+    # ------------------------------------------------------------------
+    # Fonction utilitaire : Winsorization IQR par catégorie
+    # ------------------------------------------------------------------
+    def winsorize_by_category(df_in, col, factor=1.5):
+        """
+        Écrête les valeurs hors bornes IQR, calculées séparément
+        pour chaque catégorie. Les lignes sans catégorie (NaN Categorie)
+        sont traitées avec l'IQR global calculé sur les lignes labellisées.
+        """
+        total_clipped = 0
+
+        # Traitement par catégorie connue
+        for cat in categories:
+            mask_cat = df_in[TARGET_COL] == cat
+            subset = df_in.loc[mask_cat, col].dropna()
+            if subset.empty:
+                continue
+            Q1 = subset.quantile(0.25)
+            Q3 = subset.quantile(0.75)
+            IQR = Q3 - Q1
+            lower = Q1 - factor * IQR
+            upper = Q3 + factor * IQR
+            before = df_in.loc[mask_cat, col].copy()
+            df_in.loc[mask_cat, col] = df_in.loc[mask_cat, col].clip(lower, upper)
+            clipped = (before != df_in.loc[mask_cat, col]).sum()
+            total_clipped += clipped
+            print(f"    {cat:12s}: bornes [{lower:.2f}, {upper:.2f}] "
+                  f"→ {clipped} outliers clippés")
+
+        # Fallback IQR global pour les lignes sans catégorie
+        mask_nan_cat = df_in[TARGET_COL].isna()
+        if mask_nan_cat.any():
+            subset_all = df_in.loc[~mask_nan_cat, col].dropna()
+            Q1 = subset_all.quantile(0.25)
+            Q3 = subset_all.quantile(0.75)
+            IQR = Q3 - Q1
+            lower_g = Q1 - factor * IQR
+            upper_g = Q3 + factor * IQR
+            before = df_in.loc[mask_nan_cat, col].copy()
+            df_in.loc[mask_nan_cat, col] = df_in.loc[mask_nan_cat, col].clip(lower_g, upper_g)
+            clipped_g = (before != df_in.loc[mask_nan_cat, col]).sum()
+            total_clipped += clipped_g
+            print(f"    {'(sans catégorie)':12s}: bornes [{lower_g:.2f}, {upper_g:.2f}] "
+                  f"→ {clipped_g} outliers clippés (IQR global)")
+
+        return df_in, total_clipped
+
+    # ------------------------------------------------------------------
+    # 1. POIDS
+    # ------------------------------------------------------------------
+    print("\n  [Poids]")
+    n_neg = (df_clean["Poids"] < 0).sum()
+    df_clean.loc[df_clean["Poids"] < 0, "Poids"] = np.nan
+    print(f"    {n_neg} valeurs négatives remplacées par NaN")
+    df_clean, n = winsorize_by_category(df_clean, "Poids")
+    print(f"    → Total clippé après winsorization : {n}")
+
+    # ------------------------------------------------------------------
+    # 2. VOLUME
+    # ------------------------------------------------------------------
+    print("\n  [Volume]")
+    n_neg = (df_clean["Volume"] < 0).sum()
+    df_clean.loc[df_clean["Volume"] < 0, "Volume"] = np.nan
+    print(f"    {n_neg} valeurs négatives remplacées par NaN")
+    df_clean, n = winsorize_by_category(df_clean, "Volume")
+    print(f"    → Total clippé après winsorization : {n}")
+
+    # ------------------------------------------------------------------
+    # 3. CONDUCTIVITE
+    # ------------------------------------------------------------------
+    print("\n  [Conductivite]")
+    mask_sentinel = (
+        (df_clean["Conductivite"] == 0.0) &
+        (df_clean[TARGET_COL] != "Métal")
+    )
+    n_sent = mask_sentinel.sum()
+    df_clean.loc[mask_sentinel, "Conductivite"] = np.nan
+    print(f"    {n_sent} valeurs sentinelles 0.0 (Papier/Plastique/Verre) → NaN")
+    print(f"    Métal [0.8–1.0] : 0 outlier détecté → pas de clipping")
+
+    # ------------------------------------------------------------------
+    # 4. OPACITE
+    # ------------------------------------------------------------------
+    print("\n  [Opacite]")
+    df_clean, n = winsorize_by_category(df_clean, "Opacite")
+    print(f"    → Total clippé après winsorization : {n}")
+
+    # ------------------------------------------------------------------
+    # 5. RIGIDITE — aucun traitement
+    # ------------------------------------------------------------------
+    print("\n  [Rigidite] → 0 outlier détecté, plage [1–10] propre — aucun traitement")
+
+    # ------------------------------------------------------------------
+    # 6. PRIX_REVENTE
+    # ------------------------------------------------------------------
+    print("\n  [Prix_Revente]")
+    n_neg = (df_clean["Prix_Revente"] < 0).sum()
+    n_sent = (df_clean["Prix_Revente"] > 1000).sum()
+    df_clean.loc[df_clean["Prix_Revente"] < 0, "Prix_Revente"] = np.nan
+    df_clean.loc[df_clean["Prix_Revente"] > 1000, "Prix_Revente"] = np.nan
+    print(f"    {n_neg} valeurs négatives remplacées par NaN")
+    print(f"    {n_sent} valeurs sentinelles > 1000 remplacées par NaN")
+    df_clean, n = winsorize_by_category(df_clean, "Prix_Revente")
+    print(f"    → Total clippé après winsorization : {n}")
+
+    # ------------------------------------------------------------------
+    # RÉSUMÉ FINAL
+    # ------------------------------------------------------------------
+    print("\n  " + "-" * 40)
+    print("  NaN après traitement des outliers :")
     for col in NUM_COLS:
-        if col not in df_clean.columns:
-            continue
-        Q1 = df_clean[col].quantile(0.25)
-        Q3 = df_clean[col].quantile(0.75)
-        IQR = Q3 - Q1
-        lower = Q1 - 1.5 * IQR
-        upper = Q3 + 1.5 * IQR
-        n_outliers = ((df_clean[col] < lower) | (df_clean[col] > upper)).sum()
-        df_clean[col] = df_clean[col].clip(lower, upper)
-        print(f"  {col}: [{lower:.2f}, {upper:.2f}] — {n_outliers} outliers clippés")
+        print(f"    {col:15s}: {df_clean[col].isna().sum()} NaN")
+
     return df_clean
 
 
@@ -343,7 +492,11 @@ def run_preprocessing(raw_path: str = RAW_DATA_PATH,
                       use_synthetic: bool = False) -> pd.DataFrame:
     """
     Exécute le pipeline complet de prétraitement :
-    chargement → exploration → imputation → outliers → encodage → split.
+    chargement → exploration → outliers → imputation → encodage → split.
+
+    Note : le traitement des outliers est fait AVANT l'imputation pour
+    éviter que les valeurs aberrantes (sentinelles, négatifs) ne biaisent
+    les modèles d'imputation KNN et MICE.
 
     Returns
     -------
@@ -356,19 +509,21 @@ def run_preprocessing(raw_path: str = RAW_DATA_PATH,
     # 1. Chargement
     df = load_data(path=raw_path, use_synthetic=use_synthetic)
 
-    # 2. Exploration
+    # 2. Exploration (génère les figures dont boxplots par catégorie)
     explore_dataset(df)
 
     # 3. Analyse des manquances
     classify_missing(df)
 
-    # 4. Imputation des colonnes numériques
+    # 4. Traitement des outliers EN PREMIER
+    #    → les valeurs aberrantes (sentinelles, négatifs) sont converties
+    #      en NaN avant l'imputation pour ne pas biaiser les modèles KNN/MICE
+    df = handle_outliers(df)
+
+    # 5. Imputation des colonnes numériques APRÈS les outliers
     df_imputed_num = compare_imputation_strategies(df)
     for col in NUM_COLS:
         df[col] = df_imputed_num[col].values
-
-    # 5. Traitement des outliers
-    df = handle_outliers(df)
 
     # 6. Encodage + scaling
     df_final, scaler, ohe, le = encode_and_scale(df)

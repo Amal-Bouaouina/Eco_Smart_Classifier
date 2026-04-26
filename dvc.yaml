@@ -1,6 +1,6 @@
 stages:
   preprocess:
-    cmd: python src/module_1_pretraitement/preprocessing.py
+    cmd: py src/module_1_pretraitement/preprocessing.py
     deps:
     - src/module_1_pretraitement/preprocessing.py
     - data/raw/dataset_ProjetML_2026.csv
@@ -17,7 +17,7 @@ stages:
     - data/processed/y_test.npy
 
   nlp:
-    cmd: python src/module_4_NLP/text_classifier.py
+    cmd: py src/module_4_NLP/text_classifier.py
     deps:
     - src/module_4_NLP/text_classifier.py
     - data/processed/clean_data.csv
@@ -27,7 +27,7 @@ stages:
     - reports/figures/fig11_nlp_comparison.png
 
   clustering:
-    cmd: python src/module_3_clustering/cluster_analysis.py
+    cmd: py src/module_3_clustering/cluster_analysis.py
     deps:
     - src/module_3_clustering/cluster_analysis.py
     - data/processed/clean_data.csv
