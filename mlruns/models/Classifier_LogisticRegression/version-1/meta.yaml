@@ -1,0 +1,14 @@
+aliases: []
+creation_timestamp: 1776627120278
+current_stage: None
+description: null
+last_updated_timestamp: 1776627120278
+name: Classifier_LogisticRegression
+run_id: c396d54e5e6b46de9e8ac0d2203752b2
+run_link: null
+source: file:///E:/Master/SM2/ml/eco-smart-classifier-v1/mlruns/597814198734868540/c396d54e5e6b46de9e8ac0d2203752b2/artifacts/model
+status: READY
+status_message: null
+storage_location: file:///E:/Master/SM2/ml/eco-smart-classifier-v1/mlruns/597814198734868540/c396d54e5e6b46de9e8ac0d2203752b2/artifacts/model
+user_id: null
+version: 1

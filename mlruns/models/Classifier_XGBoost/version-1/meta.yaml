@@ -1,0 +1,14 @@
+aliases: []
+creation_timestamp: 1776627114013
+current_stage: None
+description: null
+last_updated_timestamp: 1776627114013
+name: Classifier_XGBoost
+run_id: 00ffacda631740aeb77264e140a4ec05
+run_link: null
+source: file:///E:/Master/SM2/ml/eco-smart-classifier-v1/mlruns/597814198734868540/00ffacda631740aeb77264e140a4ec05/artifacts/model
+status: READY
+status_message: null
+storage_location: file:///E:/Master/SM2/ml/eco-smart-classifier-v1/mlruns/597814198734868540/00ffacda631740aeb77264e140a4ec05/artifacts/model
+user_id: null
+version: 1

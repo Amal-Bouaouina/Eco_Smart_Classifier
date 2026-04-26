@@ -1,0 +1,31 @@
+artifact_path: model
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.12.10
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: cloudpickle
+    sklearn_version: 1.5.2
+mlflow_version: 2.16.2
+model_size_bytes: 4519648
+model_uuid: 7b9fe69412fd43dd8f9d3078a2cf3cb8
+run_id: d729ddb1974340a89c0589cee34375b5
+signature:
+  inputs: '[{"type": "double", "name": "Poids_scaled", "required": true}, {"type":
+    "double", "name": "Volume_scaled", "required": true}, {"type": "double", "name":
+    "Conductivite_scaled", "required": true}, {"type": "double", "name": "Opacite_scaled",
+    "required": true}, {"type": "double", "name": "Rigidite_scaled", "required": true},
+    {"type": "double", "name": "Source_Centre_Tri", "required": true}, {"type": "double",
+    "name": "Source_Collecte_Citoyenne", "required": true}, {"type": "double", "name":
+    "Source_Inconnu", "required": true}, {"type": "double", "name": "Source_Usine_A",
+    "required": true}, {"type": "double", "name": "Source_Usine_B", "required": true}]'
+  outputs: '[{"type": "tensor", "tensor-spec": {"dtype": "float64", "shape": [-1]}}]'
+  params: null
+utc_time_created: '2026-04-20 21:15:44.812309'

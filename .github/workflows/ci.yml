@@ -1,0 +1,110 @@
+name: CI — Eco-Smart Classifier
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Lint (black, flake8, isort)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install lint dependencies
+        run: |
+          pip install black flake8 isort
+
+      - name: black — vérification du formatage
+        run: black --check src/ tests/
+
+      - name: isort — vérification des imports
+        run: isort --check-only src/ tests/
+
+      - name: flake8 — vérification du style
+        run: flake8 src/ tests/ --max-line-length=100 --ignore=E203,W503
+
+  test:
+    name: Tests & couverture
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Installer les dépendances
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest pytest-cov
+
+      - name: Télécharger ressources NLTK
+        run: |
+          python -c "
+          import nltk
+          for r in ['punkt', 'punkt_tab', 'stopwords', 'wordnet', 'omw-1.4']:
+              nltk.download(r, quiet=True)
+          "
+
+      - name: Créer la structure de dossiers
+        run: |
+          mkdir -p data/raw data/processed models/nlp reports/figures reports/metrics
+
+      - name: Lancer les tests avec couverture
+        run: |
+          pytest tests/ -v \
+            --cov=src \
+            --cov-report=term-missing \
+            --cov-report=xml \
+            --cov-fail-under=70 \
+            -x
+
+      - name: Upload du rapport de couverture
+        uses: codecov/codecov-action@v4
+        if: always()
+        with:
+          file: ./coverage.xml
+          fail_ci_if_error: false
+
+  docker:
+    name: Build Docker
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build de l'image Docker
+        run: docker build -t eco-smart-classifier:latest .
+
+      - name: Test de l'image Docker
+        run: |
+          docker run --rm eco-smart-classifier:latest python -c "
+          import src.nlp.text_classifier as nlp
+          result = nlp.preprocess_text('test de plastique recyclé')
+          print('Preprocessing OK:', result)
+          "
+
+      - name: Login Docker Hub (sur main uniquement)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Push de l'image (sur main uniquement)
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        run: |
+          docker tag eco-smart-classifier:latest \
+            ${{ secrets.DOCKER_USERNAME }}/eco-smart-classifier:latest
+          docker push ${{ secrets.DOCKER_USERNAME }}/eco-smart-classifier:latest

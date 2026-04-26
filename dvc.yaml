@@ -1,0 +1,40 @@
+stages:
+  preprocess:
+    cmd: python src/module_1_pretraitement/preprocessing.py
+    deps:
+    - src/module_1_pretraitement/preprocessing.py
+    - data/raw/dataset_ProjetML_2026.csv
+    outs:
+    - data/processed/clean_data.csv
+    - data/processed/scaler.pkl
+    - data/processed/onehot_encoder.pkl
+    - data/processed/label_encoder.pkl
+    - data/processed/X_train.csv
+    - data/processed/X_val.csv
+    - data/processed/X_test.csv
+    - data/processed/y_train.npy
+    - data/processed/y_val.npy
+    - data/processed/y_test.npy
+
+  nlp:
+    cmd: python src/module_4_NLP/text_classifier.py
+    deps:
+    - src/module_4_NLP/text_classifier.py
+    - data/processed/clean_data.csv
+    outs:
+    - models/nlp/tfidf_vectorizer.pkl
+    - models/nlp/best_nlp_classifier.pkl
+    - reports/figures/fig11_nlp_comparison.png
+
+  clustering:
+    cmd: python src/module_3_clustering/cluster_analysis.py
+    deps:
+    - src/module_3_clustering/cluster_analysis.py
+    - data/processed/clean_data.csv
+    - data/processed/scaler.pkl
+    - data/processed/onehot_encoder.pkl
+    outs:
+    - data/processed/clean_data_with_clusters.csv
+    - reports/figures/fig8_elbow_method.png
+    - reports/figures/fig9_pca_clusters.png
+

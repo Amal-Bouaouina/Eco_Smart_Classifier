@@ -1,0 +1,15 @@
+artifact_uri: file:///E:/Master/SM2/ml/eco-smart-classifier-v1/mlruns/597814198734868540/00ffacda631740aeb77264e140a4ec05/artifacts
+end_time: 1776627114031
+entry_point_name: ''
+experiment_id: '597814198734868540'
+lifecycle_stage: active
+run_id: 00ffacda631740aeb77264e140a4ec05
+run_name: XGBoost
+run_uuid: 00ffacda631740aeb77264e140a4ec05
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1776627099556
+status: 3
+tags: []
+user_id: MSI

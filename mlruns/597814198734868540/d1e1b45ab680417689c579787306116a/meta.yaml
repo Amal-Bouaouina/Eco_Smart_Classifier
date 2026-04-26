@@ -1,0 +1,15 @@
+artifact_uri: file:///E:/Master/SM2/ml/eco-smart-classifier-v1/mlruns/597814198734868540/d1e1b45ab680417689c579787306116a/artifacts
+end_time: 1776627473973
+entry_point_name: ''
+experiment_id: '597814198734868540'
+lifecycle_stage: active
+run_id: d1e1b45ab680417689c579787306116a
+run_name: RandomForest
+run_uuid: d1e1b45ab680417689c579787306116a
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1776627471150
+status: 4
+tags: []
+user_id: MSI

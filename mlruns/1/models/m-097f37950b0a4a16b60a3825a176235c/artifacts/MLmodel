@@ -1,0 +1,36 @@
+artifact_path: file:E:/Master/SM2/ml/eco-smart-classifier/mlruns/1/models/m-097f37950b0a4a16b60a3825a176235c/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.pkl
+    predict_fn: predict
+    python_version: 3.12.10
+  sklearn:
+    code: null
+    pickled_model: model.pkl
+    serialization_format: cloudpickle
+    sklearn_version: 1.7.2
+    skops_trusted_types: null
+is_signature_from_type_hint: false
+mlflow_version: 3.10.1
+model_id: m-097f37950b0a4a16b60a3825a176235c
+model_size_bytes: 685530
+model_uuid: m-097f37950b0a4a16b60a3825a176235c
+prompts: null
+run_id: 7ffd823c2af444cab33c4d192e63a92c
+signature:
+  inputs: '[{"type": "double", "name": "Poids_scaled", "required": true}, {"type":
+    "double", "name": "Volume_scaled", "required": true}, {"type": "double", "name":
+    "Conductivite_scaled", "required": true}, {"type": "double", "name": "Opacite_scaled",
+    "required": true}, {"type": "double", "name": "Rigidite_scaled", "required": true},
+    {"type": "double", "name": "Source_Centre_Tri", "required": true}, {"type": "double",
+    "name": "Source_Collecte_Citoyenne", "required": true}, {"type": "double", "name":
+    "Source_Inconnu", "required": true}, {"type": "double", "name": "Source_Usine_A",
+    "required": true}, {"type": "double", "name": "Source_Usine_B", "required": true}]'
+  outputs: '[{"type": "tensor", "tensor-spec": {"dtype": "int64", "shape": [-1]}}]'
+  params: null
+type_hint_from_example: false
+utc_time_created: '2026-03-27 13:13:10.097759'

@@ -1,0 +1,110 @@
+schema: '2.0'
+stages:
+  preprocess:
+    cmd: python src/data/preprocessing.py
+    deps:
+    - path: data/raw/dataset_ProjetML_2026.csv
+      hash: md5
+      md5: ebca3e2a097a475cee3af2c152e90164
+      size: 2586532
+    - path: src/data/preprocessing.py
+      hash: md5
+      md5: 2a83f77ee4c99f4f63bbc22c3c475e24
+      size: 14569
+    outs:
+    - path: data/processed/X_test.csv
+      hash: md5
+      md5: eb979a77e39cfcfc19c1d248855cbb12
+      size: 424582
+    - path: data/processed/X_train.csv
+      hash: md5
+      md5: ad7a82d84ee5dc0ff6a4c089fac3e094
+      size: 1984829
+    - path: data/processed/X_val.csv
+      hash: md5
+      md5: 929f518b69f152f8514160ceafd8cf8f
+      size: 426203
+    - path: data/processed/clean_data.csv
+      hash: md5
+      md5: 2cd67917ae8487e573b76eaaadb7f9e4
+      size: 3100839
+    - path: data/processed/label_encoder.pkl
+      hash: md5
+      md5: 4c623c054d2d5ecad01cf511b4cb7e90
+      size: 572
+    - path: data/processed/onehot_encoder.pkl
+      hash: md5
+      md5: 5eaa960b7b94996032be7acb1eb8d1ef
+      size: 1144
+    - path: data/processed/scaler.pkl
+      hash: md5
+      md5: 73bd4f7a83c461cacd6f10a48a9da5e4
+      size: 1143
+    - path: data/processed/y_test.npy
+      hash: md5
+      md5: 818ea00302c0775dc6d8017e4e4656bc
+      size: 6120
+    - path: data/processed/y_train.npy
+      hash: md5
+      md5: dd251369638fdb84f7c29e7cb16f16b8
+      size: 28088
+    - path: data/processed/y_val.npy
+      hash: md5
+      md5: 383d521198cdfd2d0fc403922e3edcb2
+      size: 6120
+  nlp:
+    cmd: python src/nlp/text_classifier.py
+    deps:
+    - path: data/processed/clean_data.csv
+      hash: md5
+      md5: 2cd67917ae8487e573b76eaaadb7f9e4
+      size: 3100839
+    - path: src/nlp/text_classifier.py
+      hash: md5
+      md5: bee288b8cdbbde1cd6bc413dd66a7d37
+      size: 10067
+    outs:
+    - path: models/nlp/best_nlp_classifier.pkl
+      hash: md5
+      md5: bc9c54b1ff9e9ced5b4a55fd4f4a3a22
+      size: 22707
+    - path: models/nlp/tfidf_vectorizer.pkl
+      hash: md5
+      md5: 1d119568d8487b9c0edf0d473298de50
+      size: 28824
+    - path: reports/figures/fig11_nlp_comparison.png
+      hash: md5
+      md5: ffd20ea3b0647578925b488ec97eefa9
+      size: 56545
+  clustering:
+    cmd: python src/clustering/cluster_analysis.py
+    deps:
+    - path: data/processed/clean_data.csv
+      hash: md5
+      md5: 2cd67917ae8487e573b76eaaadb7f9e4
+      size: 3100839
+    - path: data/processed/onehot_encoder.pkl
+      hash: md5
+      md5: 5eaa960b7b94996032be7acb1eb8d1ef
+      size: 1144
+    - path: data/processed/scaler.pkl
+      hash: md5
+      md5: 73bd4f7a83c461cacd6f10a48a9da5e4
+      size: 1143
+    - path: src/clustering/cluster_analysis.py
+      hash: md5
+      md5: 0bd308d12c1d1792409bf4540722fb34
+      size: 5779
+    outs:
+    - path: data/processed/clean_data_with_clusters.csv
+      hash: md5
+      md5: f464408428339fb43fdec625b9273a0d
+      size: 1256810
+    - path: reports/figures/fig8_elbow_method.png
+      hash: md5
+      md5: a85155ace661b56a2ac1530a09de185f
+      size: 58132
+    - path: reports/figures/fig9_pca_clusters.png
+      hash: md5
+      md5: 7c2dcf7fa24e0c746b1f4721678195f9
+      size: 195638
