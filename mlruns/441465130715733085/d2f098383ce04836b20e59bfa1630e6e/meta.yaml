@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/Master/s2/ml/Eco_Smart_Classifier/mlruns/441465130715733085/d2f098383ce04836b20e59bfa1630e6e/artifacts
+end_time: 1777286660852
+entry_point_name: ''
+experiment_id: '441465130715733085'
+lifecycle_stage: active
+run_id: d2f098383ce04836b20e59bfa1630e6e
+run_name: XGBoostReg
+run_uuid: d2f098383ce04836b20e59bfa1630e6e
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1777286654931
+status: 3
+tags: []
+user_id: utilisateur

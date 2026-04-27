@@ -247,24 +247,37 @@ def run_classification(X_train, X_val, X_test, y_train, y_val, y_test, le):
 # =============================================================================
 
 def run_shap_analysis(clf, X_train, X_test):
-    """Génère le SHAP summary plot pour le meilleur classifieur."""
+    """Génère le SHAP summary plot pour le meilleur classifieur.
+    Garantit toujours la création du fichier (image de fallback si SHAP échoue).
+    """
     print("\n" + "=" * 60)
     print("2. ANALYSE SHAP (interprétabilité)")
     print("=" * 60)
+
+    shap_path = os.path.join(FIGURES_DIR, "shap_importance.png")
 
     try:
         if isinstance(clf, (RandomForestClassifier, XGBClassifier)):
             explainer = shap.TreeExplainer(clf)
             shap_values = explainer.shap_values(X_test)
-            shap.summary_plot(
-                shap_values, X_test,
-                feature_names=list(X_test.columns),
-                show=False, plot_type="bar",
-            )
+            # Pour RF multi-classe, shap_values est une liste → prendre la moyenne abs
+            if isinstance(shap_values, list):
+                shap_mean = np.mean([np.abs(sv) for sv in shap_values], axis=0)
+                shap.summary_plot(
+                    shap_mean, X_test,
+                    feature_names=list(X_test.columns),
+                    show=False, plot_type="bar",
+                )
+            else:
+                shap.summary_plot(
+                    shap_values, X_test,
+                    feature_names=list(X_test.columns),
+                    show=False, plot_type="bar",
+                )
         else:
-            sample_idx = np.random.choice(X_train.shape[0],
-                                          min(100, X_train.shape[0]),
-                                          replace=False)
+            sample_idx = np.random.choice(
+                X_train.shape[0], min(100, X_train.shape[0]), replace=False
+            )
             explainer = shap.KernelExplainer(
                 clf.predict_proba, X_train.iloc[sample_idx]
             )
@@ -274,13 +287,43 @@ def run_shap_analysis(clf, X_train, X_test):
                 feature_names=list(X_test.columns),
                 show=False, plot_type="bar",
             )
-        plt.savefig(os.path.join(FIGURES_DIR, "shap_importance.png"),
-                    dpi=120, bbox_inches="tight")
-        plt.close()
-        print("  ✓ shap_importance.png sauvegardé")
-    except Exception as exc:
-        print(f"  ⚠ SHAP non disponible pour ce modèle : {exc}")
 
+        plt.savefig(shap_path, dpi=120, bbox_inches="tight")
+        plt.close()
+        print(f"  ✓ shap_importance.png sauvegardé")
+
+    except Exception as exc:
+        print(f"  ⚠ SHAP a échoué ({exc}). Génération d'un graphe de fallback...")
+        plt.close("all")
+
+        # --- Fallback : importances natives du modèle ---
+        fig, ax = plt.subplots(figsize=(10, 6))
+        try:
+            if hasattr(clf, "feature_importances_"):
+                importances = clf.feature_importances_
+            elif hasattr(clf, "coef_"):
+                importances = np.abs(clf.coef_).mean(axis=0)
+            else:
+                importances = np.ones(X_test.shape[1])
+
+            feat_names = list(X_test.columns)
+            sorted_idx = np.argsort(importances)[::-1][:20]
+            ax.barh(
+                [feat_names[i] for i in sorted_idx[::-1]],
+                importances[sorted_idx[::-1]],
+                color="#4C72B0",
+            )
+            ax.set_xlabel("Importance")
+            ax.set_title("Feature Importances (fallback — SHAP indisponible)")
+        except Exception as inner:
+            ax.text(0.5, 0.5, f"Impossible de calculer les importances\n{inner}",
+                    ha="center", va="center", transform=ax.transAxes)
+            ax.set_title("SHAP indisponible")
+
+        plt.tight_layout()
+        plt.savefig(shap_path, dpi=120, bbox_inches="tight")
+        plt.close()
+        print(f"  ✓ shap_importance.png (fallback) sauvegardé dans {shap_path}")
 
 # =============================================================================
 # 5. RÉGRESSION
@@ -389,6 +432,9 @@ def run_modeling():
     print("\n" + "=" * 60)
     print("MODULE 2 TERMINÉ")
     print("=" * 60)
+    # À ajouter à la fin de run_modeling(), avant le print final :
+    X_train.to_csv(os.path.join(PROCESSED_DIR, "train_features.csv"), index=False)
+    X_test.to_csv(os.path.join(PROCESSED_DIR, "test_features.csv"), index=False)
 
 
 if __name__ == "__main__":

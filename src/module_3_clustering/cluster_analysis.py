@@ -83,9 +83,9 @@ def run_clustering(data_path: str = CLEAN_DATA_PATH,
     ax2.set_title("Score de silhouette")
 
     plt.tight_layout()
-    plt.savefig(os.path.join(FIGURES_DIR, "fig8_elbow_method.png"), dpi=120)
+    plt.savefig(os.path.join(FIGURES_DIR, "fig08_elbow_method.png"), dpi=120)
     plt.close()
-    print("  ✓ fig8_elbow_method.png sauvegardé")
+    print("  ✓ fig08_elbow_method.png sauvegardé")
 
     # Choix du k optimal : meilleur score silhouette
     best_k = list(K_range)[np.argmax(silhouettes)]
@@ -129,7 +129,7 @@ def run_clustering(data_path: str = CLEAN_DATA_PATH,
     plt.tight_layout()
     plt.savefig(os.path.join(FIGURES_DIR, "fig9_pca_clusters.png"), dpi=120)
     plt.close()
-    print("  ✓ fig9_pca_clusters.png sauvegardé")
+    print("  ✓ fig09_pca_clusters.png sauvegardé")
 
     # Sauvegarde des modèles
     joblib.dump(kmeans, os.path.join(MODELS_DIR, "kmeans_model.pkl"))

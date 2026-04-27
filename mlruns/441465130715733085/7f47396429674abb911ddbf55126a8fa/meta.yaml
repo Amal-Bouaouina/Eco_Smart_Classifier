@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/Master/s2/ml/Eco_Smart_Classifier/mlruns/441465130715733085/7f47396429674abb911ddbf55126a8fa/artifacts
+end_time: 1777284651005
+entry_point_name: ''
+experiment_id: '441465130715733085'
+lifecycle_stage: active
+run_id: 7f47396429674abb911ddbf55126a8fa
+run_name: LinearRegression
+run_uuid: 7f47396429674abb911ddbf55126a8fa
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1777284646618
+status: 3
+tags: []
+user_id: utilisateur

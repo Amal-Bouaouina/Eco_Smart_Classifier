@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/Master/s2/ml/Eco_Smart_Classifier/mlruns/372796923974547026/dd15729c0c7347c2b03302d686e1216d/artifacts
+end_time: 1777286873700
+entry_point_name: ''
+experiment_id: '372796923974547026'
+lifecycle_stage: active
+run_id: dd15729c0c7347c2b03302d686e1216d
+run_name: LogisticRegression
+run_uuid: dd15729c0c7347c2b03302d686e1216d
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1777286865031
+status: 3
+tags: []
+user_id: utilisateur

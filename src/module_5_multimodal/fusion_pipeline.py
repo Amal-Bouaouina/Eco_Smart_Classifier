@@ -3,7 +3,10 @@
 # Projet : Eco-Smart Classifier
 # =============================================================================
 
-import os
+import sys, os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../..")))
+
+# Maintenant seulement les autres imports
 import numpy as np
 import pandas as pd
 import joblib
@@ -21,9 +24,10 @@ import mlflow
 import mlflow.sklearn
 from mlflow.models import infer_signature
 
-from src.module_4_NLP.text_classifier import preprocess_text
+from src.module_4_NLP.text_classifier import preprocess_text 
 
 warnings.filterwarnings("ignore")
+
 
 CLEAN_DATA_PATH = "data/processed/clean_data.csv"
 PROCESSED_DIR = "data/processed"
@@ -95,7 +99,7 @@ def run_multimodal_pipeline():
     scaler = joblib.load(os.path.join(PROCESSED_DIR, "scaler.pkl"))
     ohe = joblib.load(os.path.join(PROCESSED_DIR, "onehot_encoder.pkl"))
     le = joblib.load(os.path.join(PROCESSED_DIR, "label_encoder.pkl"))
-    tfidf_vec = joblib.load(os.path.join(MODELS_DIR, "tfidf_vectorizer.pkl"))
+    tfidf_vec = joblib.load(os.path.join(MODELS_DIR, "nlp", "tfidf_vectorizer.pkl"))
 
     # --- Construction des features ---
     print("\nConstruction des features multimodales...")

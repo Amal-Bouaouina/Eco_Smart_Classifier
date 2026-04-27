@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/Master/s2/ml/Eco_Smart_Classifier/mlruns/266602170768320019/0de7507f43194ce2bfce00c7ecf217cc/artifacts
+end_time: 1777290631582
+entry_point_name: ''
+experiment_id: '266602170768320019'
+lifecycle_stage: active
+run_id: 0de7507f43194ce2bfce00c7ecf217cc
+run_name: multimodal_LinearSVC
+run_uuid: 0de7507f43194ce2bfce00c7ecf217cc
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1777290631064
+status: 3
+tags: []
+user_id: utilisateur

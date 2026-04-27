@@ -1,0 +1,27 @@
+# =========================
+# DVC & ML ARTIFACTS
+# =========================
+
+# datasets
+data/
+data/raw/
+data/processed/
+
+# models
+models/
+models/**/*.pkl
+models/**/*.joblib
+
+# figures / reports
+reports/
+*.png
+*.jpg
+*.html
+
+# python cache
+__pycache__/
+*.pyc
+
+# env
+.env
+.venv/

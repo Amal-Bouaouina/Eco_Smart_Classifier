@@ -1,0 +1,15 @@
+artifact_uri: file:///D:/Master/s2/ml/Eco_Smart_Classifier/mlruns/266602170768320019/992a096097a64b9fb78e90af59351cec/artifacts
+end_time: 1777290632718
+entry_point_name: ''
+experiment_id: '266602170768320019'
+lifecycle_stage: active
+run_id: 992a096097a64b9fb78e90af59351cec
+run_name: multimodal_RandomForest
+run_uuid: 992a096097a64b9fb78e90af59351cec
+source_name: ''
+source_type: 4
+source_version: ''
+start_time: 1777290631591
+status: 3
+tags: []
+user_id: utilisateur
