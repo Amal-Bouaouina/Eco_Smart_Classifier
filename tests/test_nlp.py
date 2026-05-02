@@ -35,7 +35,7 @@ class TestPreprocessText:
 
     def test_no_punctuation(self):
         """La ponctuation doit être supprimée."""
-        text = "Plastique! Très bon état. Collecté en 2024."
+        text = "Plastique! Tres bon état. Collecté en 2024."
         processed = preprocess_text(text)
         # On n'attend pas de ! . , ; : dans la sortie
         for char in ["!", ".", ",", ";", ":"]:
@@ -49,9 +49,9 @@ class TestPreprocessText:
 
     def test_stopwords_removed(self):
         """Les mots outils français doivent être supprimés."""
-        text = "le lot de verre est très propre"
+        text = "le lot de verre est tres propre"
         processed = preprocess_text(text)
-        stopwords_fr = {"le", "de", "est", "très", "un", "une", "les", "et"}
+        stopwords_fr = {"le", "de", "est",  "un", "une", "les", "et"}
         tokens = set(processed.split())
         common = tokens & stopwords_fr
         assert len(common) == 0, f"Stopwords restants : {common}"

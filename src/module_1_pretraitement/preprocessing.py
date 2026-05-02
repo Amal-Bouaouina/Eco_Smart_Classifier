@@ -63,34 +63,154 @@ def load_data(path: str = RAW_DATA_PATH, use_synthetic: bool = False) -> pd.Data
     return df
 
 
-def _generate_synthetic_dataset(n: int = 300) -> pd.DataFrame:
-    """Génère un dataset synthétique respectant le schéma du projet."""
+def _generate_synthetic_dataset(n: int = 400) -> pd.DataFrame:
+    """
+    Génère un dataset synthétique avec des distributions physiquement
+    réalistes par catégorie, pour que le modèle puisse apprendre
+    des frontières de décision significatives.
+
+    Propriétés physiques par catégorie :
+    ─────────────────────────────────────────────────────────────
+    Papier    : léger (5–40 kg), volume moyen (20–150 L),
+                non conducteur (0.0–0.05), très opaque (0.75–1.0),
+                souple (1–3), prix bas (0.1–2.0 €)
+
+    Plastique : léger/moyen (10–60 kg), volume important (50–300 L),
+                non conducteur (0.0–0.08), semi-transparent (0.1–0.6),
+                semi-rigide (3–6), prix moyen (1.0–6.0 €)
+
+    Verre     : lourd (50–200 kg), volume important (150–500 L),
+                non conducteur (0.0–0.05), transparent (0.0–0.25),
+                très rigide (7–10), prix moyen (1.5–5.0 €)
+
+    Métal     : très lourd (40–250 kg), volume compact (15–100 L),
+                très conducteur (0.7–1.0), opaque (0.8–1.0),
+                très rigide (7–10), prix élevé (4.0–25.0 €)
+    ─────────────────────────────────────────────────────────────
+    """
     np.random.seed(42)
+    rng = np.random.default_rng(42)
+
     categories = ["Papier", "Plastique", "Verre", "Métal"]
     sources = ["Usine_A", "Usine_B", "Centre_Tri", "Collecte_Citoyenne"]
 
-    labels = np.random.choice(categories, n)
-    poids = np.where(np.random.rand(n) < 0.10, np.nan, np.random.uniform(5, 200, n))
-    volume = np.where(np.random.rand(n) < 0.05, np.random.uniform(1000, 5000, n),
-                      np.random.uniform(10, 500, n))
+    # Nombre d'échantillons par catégorie (équilibré)
+    n_per_cat = n // 4
+    remainder = n - n_per_cat * 4
 
-    data = {
-        "Poids": poids,
-        "Volume": volume,
-        "Conductivite": np.random.uniform(0, 1, n),
-        "Opacite": np.random.uniform(0, 1, n),
-        "Rigidite": np.random.uniform(1, 10, n),
-        "Prix_Revente": np.random.uniform(0, 20, n),
-        "Source": np.random.choice(sources + [None], n,
-                                   p=[0.3, 0.3, 0.2, 0.15, 0.05]),
-        "Rapport_Collecte": [
-            f"Lot de {cat.lower()} collecté. Poids {p:.1f} kg."
-            for cat, p in zip(labels, np.random.uniform(5, 200, n))
-        ],
-        "Categorie": np.where(np.random.rand(n) < 0.35, np.nan, labels),
+    # ── Paramètres physiques par catégorie ──────────────────────────────────
+    params = {
+        "Papier": {
+            "Poids":        (5,   40),
+            "Volume":       (20,  150),
+            "Conductivite": (0.0, 0.05),
+            "Opacite":      (0.75, 1.0),
+            "Rigidite":     (1.0, 3.0),
+            "Prix_Revente": (0.1, 2.0),
+            "rapports": [
+                "Feuilles et cartons collectés. Matériau léger, souple et opaque.",
+                "Lot de papier récupéré. Poids léger, non conducteur, très opaque.",
+                "Déchets papier triés. Texture souple, faible rigidité. Bon état.",
+                "Journaux et magazines récupérés. Très léger, non conducteur.",
+                "Cartons d'emballage. Matériau souple, opaque. Faible valeur marchande.",
+            ]
+        },
+        "Plastique": {
+            "Poids":        (10,  60),
+            "Volume":       (50,  300),
+            "Conductivite": (0.0, 0.08),
+            "Opacite":      (0.1, 0.6),
+            "Rigidite":     (3.0, 6.0),
+            "Prix_Revente": (1.0, 6.0),
+            "rapports": [
+                "Lot plastique collecté. Volume important, poids léger. Non conducteur.",
+                "Bouteilles et emballages plastique. Semi-rigide, translucide.",
+                "Déchets plastiques triés. Rigidité moyenne, surface semi-opaque.",
+                "Plastique de récupération. Léger, non conducteur, semi-transparent.",
+                "Contenants plastique. Volume élevé par rapport au poids. Recyclable.",
+            ]
+        },
+        "Verre": {
+            "Poids":        (50,  200),
+            "Volume":       (150, 500),
+            "Conductivite": (0.0, 0.05),
+            "Opacite":      (0.0, 0.25),
+            "Rigidite":     (7.0, 10.0),
+            "Prix_Revente": (1.5, 5.0),
+            "rapports": [
+                "Bris de verre collectés. Très rigide, transparent, non conducteur.",
+                "Bouteilles et contenants en verre. Dense, fragile, très rigide.",
+                "Déchets en verre. Masse élevée, transparence partielle. Précaution.",
+                "Lot de verre récupéré. Très rigide, non conducteur, transparent.",
+                "Verre de récupération. Lourd, transparent, rigidité maximale.",
+            ]
+        },
+        "Métal": {
+            "Poids":        (40,  250),
+            "Volume":       (15,  100),
+            "Conductivite": (0.7, 1.0),
+            "Opacite":      (0.8, 1.0),
+            "Rigidite":     (7.0, 10.0),
+            "Prix_Revente": (4.0, 25.0),
+            "rapports": [
+                "Ferraille métallique. Très conductrice, rigide et dense.",
+                "Métal de récupération. Conductivité élevée, grande rigidité.",
+                "Chutes métalliques. Très lourd, conducteur, opaque. Bonne valeur.",
+                "Lot de métal. Forte conductivité, très rigide. Acier et aluminium.",
+                "Déchets métalliques. Dense, conducteur, opaque. Valeur marchande élevée.",
+            ]
+        },
     }
-    df = pd.DataFrame(data)
+
+    rows = []
+    for i, cat in enumerate(categories):
+        # Dernier groupe prend le reste
+        n_cat = n_per_cat + (remainder if i == len(categories) - 1 else 0)
+        p = params[cat]
+
+        poids_vals = rng.uniform(*p["Poids"], n_cat)
+        volume_vals = rng.uniform(*p["Volume"], n_cat)
+        cond_vals = rng.uniform(*p["Conductivite"], n_cat)
+        opac_vals = rng.uniform(*p["Opacite"], n_cat)
+        rigi_vals = rng.uniform(*p["Rigidite"], n_cat)
+        prix_vals = rng.uniform(*p["Prix_Revente"], n_cat)
+
+        # Ajouter du bruit naturel (±10%)
+        poids_vals *= rng.uniform(0.90, 1.10, n_cat)
+        volume_vals *= rng.uniform(0.90, 1.10, n_cat)
+
+        # Valeurs manquantes simulées (~10% sur Poids, ~5% sur Volume)
+        poids_vals = np.where(rng.random(n_cat) < 0.10, np.nan, poids_vals)
+        volume_vals = np.where(rng.random(n_cat) < 0.05,
+                               rng.uniform(1000, 5000, n_cat),  # outliers
+                               volume_vals)
+
+        for j in range(n_cat):
+            rapport = p["rapports"][j % len(p["rapports"])]
+            poids_display = poids_vals[j] if not np.isnan(
+                poids_vals[j] if not isinstance(poids_vals[j], float)
+                else poids_vals[j]
+            ) else rng.uniform(*p["Poids"])
+
+            rows.append({
+                "Poids":          poids_vals[j],
+                "Volume":         volume_vals[j],
+                "Conductivite":   round(float(cond_vals[j]), 4),
+                "Opacite":        round(float(opac_vals[j]), 4),
+                "Rigidite":       round(float(rigi_vals[j]), 2),
+                "Prix_Revente":   round(float(prix_vals[j]), 2),
+                "Source":         rng.choice(sources + [None],
+                                             p=[0.30, 0.30, 0.20, 0.15, 0.05]),
+                "Rapport_Collecte": f"Lot de {cat.lower()} — {rapport} "
+                                    f"Poids {poids_display:.1f} kg.",
+                "Categorie":      None if rng.random() < 0.35 else cat,
+            })
+
+    df = pd.DataFrame(rows)
+    # Mélanger les lignes
+    df = df.sample(frac=1, random_state=42).reset_index(drop=True)
     print(f"[load_data] Dataset synthétique généré : {df.shape}")
+    print(f"  Distribution catégories : {df['Categorie'].value_counts(dropna=False).to_dict()}")
     return df
 
 
@@ -201,7 +321,7 @@ def compare_imputation_strategies(df: pd.DataFrame) -> pd.DataFrame:
     # --- Stratégie 1 : Médiane ---
     df_median = df_num.copy()
     for col in NUM_COLS:
-        df_median[col].fillna(df_median[col].median(), inplace=True)
+        df_median[col] = df_median[col].fillna(df_median[col].median())
     print(f"  Médiane — NaN restants : {df_median.isnull().sum().sum()}")
 
     # --- Stratégie 2 : KNN Imputer ---
@@ -234,37 +354,21 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     ─────────────────────────────────────────────────────────────
     Poids        : négatifs → NaN (impossible physiquement)
                    puis Winsorization IQR par catégorie
-                   (Verre ~93–268 kg ≠ Papier ~3–27 kg)
 
     Volume       : négatifs → NaN (impossible physiquement)
                    puis Winsorization IQR par catégorie
-                   (Verre ~208–515 cm³ ≠ Papier ~0–94 cm³)
 
     Conductivite : 0.0 → NaN pour Papier/Plastique/Verre
-                   (valeur sentinelle : 69% des données = 0.0 exactement,
-                    seul le Métal est réellement conducteur [0.8–1.0])
+                   (valeur sentinelle : seul le Métal est conducteur)
                    Métal : aucun outlier → pas de clipping
 
     Opacite      : Winsorization IQR par catégorie
-                   (Plastique/Verre transparents [0,1] ≠
-                    Papier/Métal opaques [≈1])
 
-    Rigidite     : aucun traitement
-                   (0 outlier détecté, plage [1–10] propre)
+    Rigidite     : aucun traitement (plage [1–10] propre)
 
-    Prix_Revente : négatifs → NaN (erreur de saisie)
-                   valeurs > 1000 → NaN (sentinelle 9999)
+    Prix_Revente : négatifs → NaN, valeurs > 1000 → NaN
                    puis Winsorization IQR par catégorie
-                   (Métal ~5–30 € ≠ Papier ~0.15–1.34 €)
     ─────────────────────────────────────────────────────────────
-
-    Parameters
-    ----------
-    df : pd.DataFrame
-
-    Returns
-    -------
-    pd.DataFrame avec outliers traités
     """
     print("\n" + "=" * 60)
     print("TRAITEMENT DES OUTLIERS (PAR CATÉGORIE)")
@@ -273,18 +377,8 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     df_clean = df.copy()
     categories = df_clean[TARGET_COL].dropna().unique()
 
-    # ------------------------------------------------------------------
-    # Fonction utilitaire : Winsorization IQR par catégorie
-    # ------------------------------------------------------------------
     def winsorize_by_category(df_in, col, factor=1.5):
-        """
-        Écrête les valeurs hors bornes IQR, calculées séparément
-        pour chaque catégorie. Les lignes sans catégorie (NaN Categorie)
-        sont traitées avec l'IQR global calculé sur les lignes labellisées.
-        """
         total_clipped = 0
-
-        # Traitement par catégorie connue
         for cat in categories:
             mask_cat = df_in[TARGET_COL] == cat
             subset = df_in.loc[mask_cat, col].dropna()
@@ -302,7 +396,6 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
             print(f"    {cat:12s}: bornes [{lower:.2f}, {upper:.2f}] "
                   f"→ {clipped} outliers clippés")
 
-        # Fallback IQR global pour les lignes sans catégorie
         mask_nan_cat = df_in[TARGET_COL].isna()
         if mask_nan_cat.any():
             subset_all = df_in.loc[~mask_nan_cat, col].dropna()
@@ -320,9 +413,7 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
 
         return df_in, total_clipped
 
-    # ------------------------------------------------------------------
     # 1. POIDS
-    # ------------------------------------------------------------------
     print("\n  [Poids]")
     n_neg = (df_clean["Poids"] < 0).sum()
     df_clean.loc[df_clean["Poids"] < 0, "Poids"] = np.nan
@@ -330,9 +421,7 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     df_clean, n = winsorize_by_category(df_clean, "Poids")
     print(f"    → Total clippé après winsorization : {n}")
 
-    # ------------------------------------------------------------------
     # 2. VOLUME
-    # ------------------------------------------------------------------
     print("\n  [Volume]")
     n_neg = (df_clean["Volume"] < 0).sum()
     df_clean.loc[df_clean["Volume"] < 0, "Volume"] = np.nan
@@ -340,9 +429,7 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     df_clean, n = winsorize_by_category(df_clean, "Volume")
     print(f"    → Total clippé après winsorization : {n}")
 
-    # ------------------------------------------------------------------
     # 3. CONDUCTIVITE
-    # ------------------------------------------------------------------
     print("\n  [Conductivite]")
     mask_sentinel = (
         (df_clean["Conductivite"] == 0.0) &
@@ -351,23 +438,17 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     n_sent = mask_sentinel.sum()
     df_clean.loc[mask_sentinel, "Conductivite"] = np.nan
     print(f"    {n_sent} valeurs sentinelles 0.0 (Papier/Plastique/Verre) → NaN")
-    print(f"    Métal [0.8–1.0] : 0 outlier détecté → pas de clipping")
+    print(f"    Métal [0.7–1.0] : 0 outlier détecté → pas de clipping")
 
-    # ------------------------------------------------------------------
     # 4. OPACITE
-    # ------------------------------------------------------------------
     print("\n  [Opacite]")
     df_clean, n = winsorize_by_category(df_clean, "Opacite")
     print(f"    → Total clippé après winsorization : {n}")
 
-    # ------------------------------------------------------------------
-    # 5. RIGIDITE — aucun traitement
-    # ------------------------------------------------------------------
+    # 5. RIGIDITE
     print("\n  [Rigidite] → 0 outlier détecté, plage [1–10] propre — aucun traitement")
 
-    # ------------------------------------------------------------------
     # 6. PRIX_REVENTE
-    # ------------------------------------------------------------------
     print("\n  [Prix_Revente]")
     n_neg = (df_clean["Prix_Revente"] < 0).sum()
     n_sent = (df_clean["Prix_Revente"] > 1000).sum()
@@ -378,9 +459,6 @@ def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     df_clean, n = winsorize_by_category(df_clean, "Prix_Revente")
     print(f"    → Total clippé après winsorization : {n}")
 
-    # ------------------------------------------------------------------
-    # RÉSUMÉ FINAL
-    # ------------------------------------------------------------------
     print("\n  " + "-" * 40)
     print("  NaN après traitement des outliers :")
     for col in NUM_COLS:
@@ -491,16 +569,10 @@ def split_data(df: pd.DataFrame):
 def run_preprocessing(raw_path: str = RAW_DATA_PATH,
                       use_synthetic: bool = False) -> pd.DataFrame:
     """
-    Exécute le pipeline complet de prétraitement :
-    chargement → exploration → outliers → imputation → encodage → split.
+    Exécute le pipeline complet de prétraitement.
 
-    Note : le traitement des outliers est fait AVANT l'imputation pour
-    éviter que les valeurs aberrantes (sentinelles, négatifs) ne biaisent
-    les modèles d'imputation KNN et MICE.
-
-    Returns
-    -------
-    df_final : pd.DataFrame prêt pour la modélisation
+    Ordre important :
+    outliers → imputation → sauvegarde brute → scaling → splits
     """
     print("\n" + "=" * 60)
     print("PIPELINE COMPLET DE PRÉTRAITEMENT")
@@ -509,33 +581,46 @@ def run_preprocessing(raw_path: str = RAW_DATA_PATH,
     # 1. Chargement
     df = load_data(path=raw_path, use_synthetic=use_synthetic)
 
-    # 2. Exploration (génère les figures dont boxplots par catégorie)
+    # 2. Exploration
     explore_dataset(df)
 
     # 3. Analyse des manquances
     classify_missing(df)
 
     # 4. Traitement des outliers EN PREMIER
-    #    → les valeurs aberrantes (sentinelles, négatifs) sont converties
-    #      en NaN avant l'imputation pour ne pas biaiser les modèles KNN/MICE
     df = handle_outliers(df)
 
-    # 5. Imputation des colonnes numériques APRÈS les outliers
+    # 5. Imputation APRÈS outliers
     df_imputed_num = compare_imputation_strategies(df)
     for col in NUM_COLS:
         df[col] = df_imputed_num[col].values
 
-    # 6. Encodage + scaling
+    # 6. ✅ Sauvegarder les données BRUTES (avant scaling)
+    #    → multimodal_pipeline.py lira ce fichier et appliquera
+    #      scaler.transform() UNE SEULE FOIS
+    clean_path_raw = os.path.join(PROCESSED_DIR, "clean_data.csv")
+    df_to_save = df.copy()
+    le_temp = LabelEncoder()
+    mask = df_to_save[TARGET_COL].notna()
+    df_to_save["Categorie_enc"] = np.nan
+    df_to_save.loc[mask, "Categorie_enc"] = le_temp.fit_transform(
+        df_to_save.loc[mask, TARGET_COL]
+    )
+    df_to_save.to_csv(clean_path_raw, index=False)
+    print(f"\n  ✅ clean_data.csv sauvegardé avec valeurs BRUTES (avant scaling)")
+
+    # 7. Encodage + scaling (pour les splits sklearn)
     df_final, scaler, ohe, le = encode_and_scale(df)
 
-    # 7. Split
+    # 8. Split (utilise df_final scalé)
     split_data(df_final)
 
-    # 8. Sauvegarde du dataset propre
-    clean_path = os.path.join(PROCESSED_DIR, "clean_data.csv")
-    df_final.to_csv(clean_path, index=False)
-    print(f"\n  ✓ Dataset nettoyé sauvegardé : {clean_path}")
-    print(f"  Shape finale : {df_final.shape}")
+    print(f"\n  Shape finale : {df_final.shape}")
+    print("\n  Vérification des moyennes par catégorie (valeurs brutes) :")
+    check = df_to_save.dropna(subset=["Categorie"])
+    print(check.groupby("Categorie")[
+        ["Conductivite", "Opacite", "Rigidite", "Poids"]
+    ].mean().round(3))
 
     return df_final
 

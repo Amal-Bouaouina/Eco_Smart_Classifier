@@ -42,7 +42,7 @@ stages:
       - data/processed/onehot_encoder.pkl
     outs:
       - data/processed/clean_data_with_clusters.csv
-      - reports/figures/fig8_elbow_method.png
+      - reports/figures/fig08_elbow_method.png
       - reports/figures/fig9_pca_clusters.png
 
   nlp:

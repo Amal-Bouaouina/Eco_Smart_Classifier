@@ -12,16 +12,33 @@ models/
 models/**/*.pkl
 models/**/*.joblib
 
-# figures / reports
-reports/
-*.png
-*.jpg
-*.html
+# MLflow
+mlruns/
 
-# python cache
+# reports / figures
+reports/
+reports/*.png
+reports/*.jpg
+reports/*.html
+
+# =========================
+# PYTHON
+# =========================
 __pycache__/
 *.pyc
+*.pyo
 
-# env
+# =========================
+# ENV
+# =========================
 .env
 .venv/
+venv/
+
+# =========================
+# OS / IDE
+# =========================
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

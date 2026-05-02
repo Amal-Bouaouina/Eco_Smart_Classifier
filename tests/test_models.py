@@ -3,6 +3,7 @@
 # Tests du Module 2 : classificateur et régresseur
 # =============================================================================
 
+from matplotlib.pyplot import clf
 import pytest
 import numpy as np
 import os
@@ -10,6 +11,7 @@ import scipy.sparse as sp
 
 from sklearn.metrics import f1_score, accuracy_score
 
+import joblib, pandas as pd
 
 # =============================================================================
 # 1. TESTS SUR LE MODÈLE MULTIMODAL (artefacts fitté via conftest)
@@ -139,69 +141,56 @@ class TestRealModels:
         assert os.path.exists("models/multimodal_classifier.pkl")
 
     def test_model_performance_on_real_test_set(self):
-        """
-        Le meilleur classifieur doit atteindre F1 ≥ 0.70 sur le vrai test set.
 
-        CORRECTION CRITIQUE : on utilise les vraies données de test sauvegardées
-        par run_modeling(), PAS des données synthétiques incompatibles.
-        """
-        import joblib
-        import pandas as pd
-
-        # Charger le modèle et les données de test réelles
         clf = joblib.load("models/multimodal_classifier.pkl")
         vec = joblib.load("models/tfidf_vectorizer.pkl")
         scaler = joblib.load("data/processed/scaler.pkl")
         ohe = joblib.load("data/processed/onehot_encoder.pkl")
 
-        # Charger le test set réel
-        assert os.path.exists("data/processed/X_test.csv"), \
-            "X_test.csv manquant — lancez run_modeling()"
-        assert os.path.exists("data/processed/y_test.npy"), \
-            "y_test.npy manquant — lancez run_modeling()"
+        assert os.path.exists("data/processed/X_test.csv")
+        assert os.path.exists("data/processed/y_test.npy")
 
         X_test_raw = pd.read_csv("data/processed/X_test.csv")
         y_test = np.load("data/processed/y_test.npy")
 
-        # Reconstruire les features multimodales
         from src.module_4_NLP.text_classifier import preprocess_text
 
         num_cols = ["Poids", "Volume", "Conductivite", "Opacite", "Rigidite", "Prix_Revente"]
-        num_cols_in_test = [c for c in num_cols if c in X_test_raw.columns]
 
-        if len(num_cols_in_test) == len(num_cols):
+        if all(c in X_test_raw.columns for c in num_cols):
             num_scaled = scaler.transform(X_test_raw[num_cols])[:, :-1]
         else:
-            # Features déjà scalées dans le fichier
             num_scaled = X_test_raw.values[:, :5]
 
-        src_col = [c for c in X_test_raw.columns if "Source" in c]
         if "Source" in X_test_raw.columns:
             src_enc = ohe.transform(X_test_raw[["Source"]])
             src_sparse = sp.csr_matrix(
-                src_enc.toarray() if hasattr(src_enc, "toarray") else src_enc
-            )
+            src_enc.toarray() if hasattr(src_enc, "toarray") else src_enc
+        )
         else:
             src_sparse = sp.csr_matrix(
-                X_test_raw[[c for c in X_test_raw.columns if "Source_" in c]].values
-            )
+            X_test_raw[[c for c in X_test_raw.columns if "Source_" in c]].values
+        )
 
         if "Rapport_Collecte" in X_test_raw.columns:
             texts = [preprocess_text(t) for t in X_test_raw["Rapport_Collecte"].astype(str)]
-            text_vec = vec.transform(texts)
+            text_vec = vec.transform(texts)  # ← utilise le vrai vectorizer sauvegardé
         else:
-            text_vec = sp.csr_matrix((len(X_test_raw), vec.max_features or 500))
+        # Reconstruire une matrice vide avec le bon nombre de features
+          n_text_features = clf.n_features_in_ - num_scaled.shape[1] - src_sparse.shape[1]
+        text_vec = sp.csr_matrix((len(X_test_raw), n_text_features))
 
         X_final = sp.hstack([sp.csr_matrix(num_scaled), src_sparse, text_vec], format="csr")
 
-        preds = clf.predict(X_final)
-        f1 = f1_score(y_test, preds, average="weighted", zero_division=0)
-
-        assert f1 >= 0.70, (
-            f"F1 score ({f1:.4f}) inférieur au seuil minimal de 0.70. "
-            "Vérifiez votre pipeline d'entraînement."
+         # Vérification de cohérence avant prédiction
+        assert X_final.shape[1] == clf.n_features_in_, (
+             f"Mismatch features : X={X_final.shape[1]}, modèle={clf.n_features_in_}. "
+            "Relancez run_modeling() pour régénérer X_test.csv avec le bon pipeline."
         )
 
+        preds = clf.predict(X_final)
+        f1 = f1_score(y_test, preds, average="weighted", zero_division=0)
+        assert f1 >= 0.70, f"F1={f1:.4f} < 0.70"
 
 # =============================================================================
 # 3. TESTS DE ROBUSTESSE DES PRÉDICTIONS
