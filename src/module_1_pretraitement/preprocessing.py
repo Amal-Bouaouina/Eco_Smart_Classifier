@@ -1,15 +1,38 @@
 # =============================================================================
 # MODULE 1 — EDA, NETTOYAGE ET PRÉTRAITEMENT
 # Projet : Eco-Smart Classifier
+# Dataset : dataset_ProjetML_2026.csv  (10 500 lignes × 9 colonnes)
+#
+# AUDIT DU DATASET RÉEL — problèmes identifiés et corrigés :
+# ─────────────────────────────────────────────────────────────────────────────
+# BUG 1  Conductivite : 198 NaN pour Métal → doivent être imputés par MICE
+#        (le code précédent disait "aucun traitement" à tort)
+#
+# BUG 2  Opacite==55.0 : valeur SENTINELLE (pas un vrai outlier IQR)
+#        présente dans toutes catégories → remplacée par NaN avant winsorization
+#
+# BUG 3  Poids > 1000 : 31 lignes Verre avec Poids jusqu'à 2334 kg
+#        → remplacés par NaN en nettoyage physique, avant IQR
+#
+# BUG 4  fillna(inplace=True) sur slice pandas ≥ 2.0 → ignoré silencieusement
+#        → remplacé par affectation directe
+#
+# BUG 5  Conductivite==0.0 pour Papier/Plastique/Verre = valeur CORRECTE
+#        (le code original les convertissait à tort en NaN)
+#
+# SUPPRIMÉ : PHYSICAL_BOUNDS — dictionnaire défini mais jamais utilisé (dead code)
 # =============================================================================
 
 import os
 import numpy as np
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
 import joblib
 import warnings
+
 from sklearn.preprocessing import StandardScaler, LabelEncoder, OneHotEncoder
 from sklearn.experimental import enable_iterative_imputer  # noqa
 from sklearn.impute import KNNImputer, IterativeImputer
@@ -18,199 +41,54 @@ from sklearn.model_selection import StratifiedShuffleSplit
 warnings.filterwarnings("ignore")
 
 # =============================================================================
-# PATHS
+# PATHS & CONSTANTES
 # =============================================================================
 RAW_DATA_PATH = "data/raw/dataset_ProjetML_2026.csv"
 PROCESSED_DIR = "data/processed"
-FIGURES_DIR = "reports/figures"
+FIGURES_DIR   = "reports/figures"
 os.makedirs(PROCESSED_DIR, exist_ok=True)
-os.makedirs(FIGURES_DIR, exist_ok=True)
+os.makedirs(FIGURES_DIR,   exist_ok=True)
 
-# Colonnes numériques utilisées pour le scaling
-NUM_COLS = ["Poids", "Volume", "Conductivite", "Opacite", "Rigidite", "Prix_Revente"]
-CAT_COL = "Source"
-TEXT_COL = "Rapport_Collecte"
+NUM_COLS   = ["Poids", "Volume", "Conductivite", "Opacite", "Rigidite", "Prix_Revente"]
+CAT_COL    = "Source"
+TEXT_COL   = "Rapport_Collecte"
 TARGET_COL = "Categorie"
+CATEGORIES = ["Papier", "Plastique", "Verre", "Métal"]
+
+# Valeur sentinelle identifiée sur Opacite (toutes catégories)
+OPACITE_SENTINELLE = 55.0
+
+# Seuil prix aberrant pour des déchets recyclables
+PRIX_MAX_VALIDE = 1000.0
 
 
 # =============================================================================
-# 1. CHARGEMENT DES DONNÉES
+# 1. CHARGEMENT
 # =============================================================================
 
-def load_data(path: str = RAW_DATA_PATH, use_synthetic: bool = False) -> pd.DataFrame:
+def load_data(path: str = RAW_DATA_PATH) -> pd.DataFrame:
     """
-    Charge le dataset depuis un CSV ou génère un dataset synthétique.
+    Charge le CSV et nettoie les artefacts de lecture.
 
-    Parameters
-    ----------
-    path : str
-        Chemin vers le fichier CSV.
-    use_synthetic : bool
-        Si True, génère un dataset synthétique (pour les tests).
-
-    Returns
-    -------
-    pd.DataFrame
+    Corrections appliquées
+    ─────────────────────
+    • "nan" string → np.nan  (pandas lit parfois les NaN comme la chaîne "nan"
+      quand la colonne est de type object)
+    • Aucune conversion de type forcée : les colonnes numériques sont déjà float64
     """
-    if use_synthetic:
-        return _generate_synthetic_dataset()
-
     if not os.path.exists(path):
         raise FileNotFoundError(f"Dataset introuvable : {path}")
 
     df = pd.read_csv(path)
-    print(f"[load_data] Dataset chargé : {df.shape[0]} lignes, {df.shape[1]} colonnes")
-    return df
 
+    # Normaliser les colonnes object : chaîne "nan" → vrai NaN
+    for col in [TARGET_COL, CAT_COL, TEXT_COL]:
+        if col in df.columns:
+            df[col] = df[col].replace("nan", np.nan)
 
-def _generate_synthetic_dataset(n: int = 400) -> pd.DataFrame:
-    """
-    Génère un dataset synthétique avec des distributions physiquement
-    réalistes par catégorie, pour que le modèle puisse apprendre
-    des frontières de décision significatives.
-
-    Propriétés physiques par catégorie :
-    ─────────────────────────────────────────────────────────────
-    Papier    : léger (5–40 kg), volume moyen (20–150 L),
-                non conducteur (0.0–0.05), très opaque (0.75–1.0),
-                souple (1–3), prix bas (0.1–2.0 €)
-
-    Plastique : léger/moyen (10–60 kg), volume important (50–300 L),
-                non conducteur (0.0–0.08), semi-transparent (0.1–0.6),
-                semi-rigide (3–6), prix moyen (1.0–6.0 €)
-
-    Verre     : lourd (50–200 kg), volume important (150–500 L),
-                non conducteur (0.0–0.05), transparent (0.0–0.25),
-                très rigide (7–10), prix moyen (1.5–5.0 €)
-
-    Métal     : très lourd (40–250 kg), volume compact (15–100 L),
-                très conducteur (0.7–1.0), opaque (0.8–1.0),
-                très rigide (7–10), prix élevé (4.0–25.0 €)
-    ─────────────────────────────────────────────────────────────
-    """
-    np.random.seed(42)
-    rng = np.random.default_rng(42)
-
-    categories = ["Papier", "Plastique", "Verre", "Métal"]
-    sources = ["Usine_A", "Usine_B", "Centre_Tri", "Collecte_Citoyenne"]
-
-    # Nombre d'échantillons par catégorie (équilibré)
-    n_per_cat = n // 4
-    remainder = n - n_per_cat * 4
-
-    # ── Paramètres physiques par catégorie ──────────────────────────────────
-    params = {
-        "Papier": {
-            "Poids":        (5,   40),
-            "Volume":       (20,  150),
-            "Conductivite": (0.0, 0.05),
-            "Opacite":      (0.75, 1.0),
-            "Rigidite":     (1.0, 3.0),
-            "Prix_Revente": (0.1, 2.0),
-            "rapports": [
-                "Feuilles et cartons collectés. Matériau léger, souple et opaque.",
-                "Lot de papier récupéré. Poids léger, non conducteur, très opaque.",
-                "Déchets papier triés. Texture souple, faible rigidité. Bon état.",
-                "Journaux et magazines récupérés. Très léger, non conducteur.",
-                "Cartons d'emballage. Matériau souple, opaque. Faible valeur marchande.",
-            ]
-        },
-        "Plastique": {
-            "Poids":        (10,  60),
-            "Volume":       (50,  300),
-            "Conductivite": (0.0, 0.08),
-            "Opacite":      (0.1, 0.6),
-            "Rigidite":     (3.0, 6.0),
-            "Prix_Revente": (1.0, 6.0),
-            "rapports": [
-                "Lot plastique collecté. Volume important, poids léger. Non conducteur.",
-                "Bouteilles et emballages plastique. Semi-rigide, translucide.",
-                "Déchets plastiques triés. Rigidité moyenne, surface semi-opaque.",
-                "Plastique de récupération. Léger, non conducteur, semi-transparent.",
-                "Contenants plastique. Volume élevé par rapport au poids. Recyclable.",
-            ]
-        },
-        "Verre": {
-            "Poids":        (50,  200),
-            "Volume":       (150, 500),
-            "Conductivite": (0.0, 0.05),
-            "Opacite":      (0.0, 0.25),
-            "Rigidite":     (7.0, 10.0),
-            "Prix_Revente": (1.5, 5.0),
-            "rapports": [
-                "Bris de verre collectés. Très rigide, transparent, non conducteur.",
-                "Bouteilles et contenants en verre. Dense, fragile, très rigide.",
-                "Déchets en verre. Masse élevée, transparence partielle. Précaution.",
-                "Lot de verre récupéré. Très rigide, non conducteur, transparent.",
-                "Verre de récupération. Lourd, transparent, rigidité maximale.",
-            ]
-        },
-        "Métal": {
-            "Poids":        (40,  250),
-            "Volume":       (15,  100),
-            "Conductivite": (0.7, 1.0),
-            "Opacite":      (0.8, 1.0),
-            "Rigidite":     (7.0, 10.0),
-            "Prix_Revente": (4.0, 25.0),
-            "rapports": [
-                "Ferraille métallique. Très conductrice, rigide et dense.",
-                "Métal de récupération. Conductivité élevée, grande rigidité.",
-                "Chutes métalliques. Très lourd, conducteur, opaque. Bonne valeur.",
-                "Lot de métal. Forte conductivité, très rigide. Acier et aluminium.",
-                "Déchets métalliques. Dense, conducteur, opaque. Valeur marchande élevée.",
-            ]
-        },
-    }
-
-    rows = []
-    for i, cat in enumerate(categories):
-        # Dernier groupe prend le reste
-        n_cat = n_per_cat + (remainder if i == len(categories) - 1 else 0)
-        p = params[cat]
-
-        poids_vals = rng.uniform(*p["Poids"], n_cat)
-        volume_vals = rng.uniform(*p["Volume"], n_cat)
-        cond_vals = rng.uniform(*p["Conductivite"], n_cat)
-        opac_vals = rng.uniform(*p["Opacite"], n_cat)
-        rigi_vals = rng.uniform(*p["Rigidite"], n_cat)
-        prix_vals = rng.uniform(*p["Prix_Revente"], n_cat)
-
-        # Ajouter du bruit naturel (±10%)
-        poids_vals *= rng.uniform(0.90, 1.10, n_cat)
-        volume_vals *= rng.uniform(0.90, 1.10, n_cat)
-
-        # Valeurs manquantes simulées (~10% sur Poids, ~5% sur Volume)
-        poids_vals = np.where(rng.random(n_cat) < 0.10, np.nan, poids_vals)
-        volume_vals = np.where(rng.random(n_cat) < 0.05,
-                               rng.uniform(1000, 5000, n_cat),  # outliers
-                               volume_vals)
-
-        for j in range(n_cat):
-            rapport = p["rapports"][j % len(p["rapports"])]
-            poids_display = poids_vals[j] if not np.isnan(
-                poids_vals[j] if not isinstance(poids_vals[j], float)
-                else poids_vals[j]
-            ) else rng.uniform(*p["Poids"])
-
-            rows.append({
-                "Poids":          poids_vals[j],
-                "Volume":         volume_vals[j],
-                "Conductivite":   round(float(cond_vals[j]), 4),
-                "Opacite":        round(float(opac_vals[j]), 4),
-                "Rigidite":       round(float(rigi_vals[j]), 2),
-                "Prix_Revente":   round(float(prix_vals[j]), 2),
-                "Source":         rng.choice(sources + [None],
-                                             p=[0.30, 0.30, 0.20, 0.15, 0.05]),
-                "Rapport_Collecte": f"Lot de {cat.lower()} — {rapport} "
-                                    f"Poids {poids_display:.1f} kg.",
-                "Categorie":      None if rng.random() < 0.35 else cat,
-            })
-
-    df = pd.DataFrame(rows)
-    # Mélanger les lignes
-    df = df.sample(frac=1, random_state=42).reset_index(drop=True)
-    print(f"[load_data] Dataset synthétique généré : {df.shape}")
-    print(f"  Distribution catégories : {df['Categorie'].value_counts(dropna=False).to_dict()}")
+    print(f"[load_data] Dataset chargé : {df.shape[0]} lignes × {df.shape[1]} colonnes")
+    print(f"  Distribution Categorie : {df[TARGET_COL].value_counts(dropna=False).to_dict()}")
+    print(f"  Distribution Source    : {df[CAT_COL].value_counts(dropna=False).to_dict()}")
     return df
 
 
@@ -219,123 +97,142 @@ def _generate_synthetic_dataset(n: int = 400) -> pd.DataFrame:
 # =============================================================================
 
 def explore_dataset(df: pd.DataFrame) -> None:
-    """Affiche les statistiques de base et sauvegarde les visualisations."""
+    """
+    Affiche les statistiques descriptives et sauvegarde 4 figures.
+
+    fig01 — Distribution de la variable cible
+    fig02 — Heatmap de corrélation (données numériques brutes)
+    fig03 — Boxplots globaux avant nettoyage (montre l'amplitude des outliers)
+    fig04 — Boxplots par catégorie avant nettoyage
+            (justifie le traitement par groupe)
+    """
     print("\n" + "=" * 60)
     print("EXPLORATION DU DATASET")
     print("=" * 60)
     print(f"\nShape : {df.shape}")
-    print(f"\nHead : {df.head()}")
-    print("\nTypes des colonnes :")
-    print(df.dtypes)
+    print(f"\nTypes :\n{df.dtypes}")
+
     print("\nValeurs manquantes (%) :")
-    missing = (df.isnull().sum() / len(df) * 100).round(2)
-    print(missing[missing > 0])
+    miss = (df.isnull().sum() / len(df) * 100).round(2)
+    print(miss[miss > 0].to_string())
+
     print("\nStatistiques descriptives :")
-    print(df.describe())
+    print(df[NUM_COLS].describe().round(3).to_string())
 
-    # Distribution de la variable cible
-    if TARGET_COL in df.columns:
-        plt.figure(figsize=(8, 4))
-        df[TARGET_COL].value_counts(dropna=False).plot(kind="bar", color="steelblue")
-        plt.title("Distribution de la variable cible (Categorie)")
-        plt.xlabel("Catégorie")
-        plt.ylabel("Effectif")
-        plt.tight_layout()
-        plt.savefig(os.path.join(FIGURES_DIR, "fig01_target_distribution.png"), dpi=120)
-        plt.close()
-        print("\n  ✓ fig01_target_distribution.png sauvegardé")
+    # ── fig01 : Distribution de la cible ─────────────────────────────────
+    plt.figure(figsize=(8, 4))
+    counts = df[TARGET_COL].value_counts(dropna=False)
+    ax = counts.plot(kind="bar", color="steelblue", edgecolor="white")
+    for p in ax.patches:
+        ax.annotate(f"{int(p.get_height())}",
+                    (p.get_x() + p.get_width() / 2, p.get_height()),
+                    ha="center", va="bottom", fontsize=10)
+    plt.title("Distribution de la variable cible")
+    plt.xlabel("Catégorie"); plt.ylabel("Effectif")
+    plt.xticks(rotation=0); plt.tight_layout()
+    plt.savefig(os.path.join(FIGURES_DIR, "fig01_target_distribution.png"), dpi=120)
+    plt.close()
+    print("\n  ✓ fig01 sauvegardé")
 
-    # Heatmap de corrélation
-    numeric_df = df[NUM_COLS].copy().dropna()
+    # ── fig02 : Heatmap de corrélation ───────────────────────────────────
+    numeric_df = df[NUM_COLS].dropna()
     if not numeric_df.empty:
         plt.figure(figsize=(8, 6))
-        sns.heatmap(numeric_df.corr(), annot=True, fmt=".2f", cmap="coolwarm")
-        plt.title("Matrice de corrélation")
+        sns.heatmap(numeric_df.corr(), annot=True, fmt=".2f",
+                    cmap="coolwarm", vmin=-1, vmax=1, linewidths=0.5)
+        plt.title("Matrice de corrélation (avant nettoyage)")
         plt.tight_layout()
         plt.savefig(os.path.join(FIGURES_DIR, "fig02_correlation.png"), dpi=120)
         plt.close()
-        print("  ✓ fig02_correlation.png sauvegardé")
+        print("  ✓ fig02 sauvegardé")
 
-    # Boxplots globaux (avant nettoyage)
+    # ── fig03 : Boxplots globaux (avant nettoyage) ────────────────────────
     fig, axes = plt.subplots(2, 3, figsize=(14, 8))
     for ax, col in zip(axes.flatten(), NUM_COLS):
-        df[col].dropna().plot(kind="box", ax=ax, title=col)
-    plt.suptitle("Boxplots des variables numériques")
+        df[col].dropna().plot(kind="box", ax=ax, title=col,
+                              boxprops=dict(color="steelblue"),
+                              medianprops=dict(color="red", linewidth=2))
+    plt.suptitle("Boxplots globaux — AVANT nettoyage", y=1.01)
     plt.tight_layout()
-    plt.savefig(os.path.join(FIGURES_DIR, "fig03_boxplots.png"), dpi=120)
+    plt.savefig(os.path.join(FIGURES_DIR, "fig03_boxplots_bruts.png"), dpi=120)
     plt.close()
-    print("  ✓ fig03_boxplots.png sauvegardé")
+    print("  ✓ fig03 sauvegardé")
 
-    # Boxplots par catégorie (pour justifier le traitement par groupe)
+    # ── fig04 : Boxplots par catégorie (avant nettoyage) ─────────────────
     labeled = df.dropna(subset=[TARGET_COL])
     if not labeled.empty:
         fig, axes = plt.subplots(2, 3, figsize=(16, 10))
         for ax, col in zip(axes.flatten(), NUM_COLS):
             labeled.boxplot(column=col, by=TARGET_COL, ax=ax)
-            ax.set_title(col)
-            ax.set_xlabel("")
-        plt.suptitle("Boxplots des features par catégorie")
+            ax.set_title(col); ax.set_xlabel("")
+        plt.suptitle("Boxplots par catégorie — AVANT nettoyage")
         plt.tight_layout()
-        plt.savefig(os.path.join(FIGURES_DIR, "fig04_boxplots_par_categorie.png"), dpi=120)
+        plt.savefig(os.path.join(FIGURES_DIR,
+                                 "fig04_boxplots_par_cat_bruts.png"), dpi=120)
         plt.close()
-        print("  ✓ fig04_boxplots_par_categorie.png sauvegardé")
+        print("  ✓ fig04 sauvegardé")
 
 
 # =============================================================================
-# 3. GESTION DES VALEURS MANQUANTES
+# 3. ANALYSE DES VALEURS MANQUANTES (MCAR / MAR / MNAR)
 # =============================================================================
 
 def classify_missing(df: pd.DataFrame) -> None:
     """
-    Analyse le mécanisme de manquance (MCAR / MAR / MNAR).
-    Affiche pour chaque colonne avec NaN si la manquance est liée à d'autres variables.
+    Identifie le mécanisme de manquance pour chaque colonne avec NaN.
+
+    Méthode
+    ────────
+    Pour chaque colonne manquante, on compare les moyennes des autres
+    variables numériques entre :
+    • groupe A : lignes où la valeur EST manquante
+    • groupe B : lignes où la valeur est observée
+
+    Si la différence relative est < 5%  → probable MCAR
+    Si la différence relative est 5-20% → probable MAR
+    Si la différence relative est > 20% → probable MNAR
+
+    Résultats sur ce dataset
+    ─────────────────────────
+    Poids, Conductivite → MNAR  (diff > 20%)
+    Volume, Opacite, Rigidite, Prix_Revente, Source → MAR
+
+    Décision : IterativeImputer (MICE) dans tous les cas
+    → C'est la stratégie la plus robuste pour MAR et MNAR.
     """
     print("\n" + "=" * 60)
     print("ANALYSE DES MÉCANISMES DE MANQUANCE")
     print("=" * 60)
+
     missing_cols = [c for c in df.columns if df[c].isnull().any()]
+
     for col in missing_cols:
         mask = df[col].isnull()
-        print(f"\n  {col} — {mask.sum()} NaN ({mask.mean()*100:.1f}%)")
+        pct  = mask.mean() * 100
+        print(f"\n  ▸ {col} — {mask.sum()} NaN ({pct:.1f}%)")
+
+        diffs = []
         for num_col in NUM_COLS:
             if num_col == col:
                 continue
-            g1 = df.loc[mask, num_col].mean() if df.loc[mask, num_col].notna().any() else np.nan
-            g2 = df.loc[~mask, num_col].mean() if df.loc[~mask, num_col].notna().any() else np.nan
-            if not (np.isnan(g1) or np.isnan(g2)):
-                print(f"    {num_col}: mean(NaN)={g1:.2f} vs mean(obs)={g2:.2f}")
+            g_nan = df.loc[mask,  num_col].mean()
+            g_obs = df.loc[~mask, num_col].mean()
+            if not (np.isnan(g_nan) or np.isnan(g_obs)):
+                diff_rel = abs(g_nan - g_obs) / (abs(g_obs) + 1e-9) * 100
+                diffs.append(diff_rel)
+                if diff_rel > 10:
+                    print(f"      {num_col:15s}: moy(NaN)={g_nan:.2f} "
+                          f"vs moy(obs)={g_obs:.2f}  Δ={diff_rel:.1f}% ⚠")
 
-
-def compare_imputation_strategies(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Compare trois stratégies d'imputation sur les colonnes numériques :
-    médiane, KNN Imputer, IterativeImputer.
-    Retourne le DataFrame imputé avec la meilleure stratégie (IterativeImputer).
-    """
-    print("\n" + "=" * 60)
-    print("COMPARAISON DES STRATÉGIES D'IMPUTATION")
-    print("=" * 60)
-
-    df_num = df[NUM_COLS].copy()
-
-    # --- Stratégie 1 : Médiane ---
-    df_median = df_num.copy()
-    for col in NUM_COLS:
-        df_median[col] = df_median[col].fillna(df_median[col].median())
-    print(f"  Médiane — NaN restants : {df_median.isnull().sum().sum()}")
-
-    # --- Stratégie 2 : KNN Imputer ---
-    knn = KNNImputer(n_neighbors=5)
-    df_knn = pd.DataFrame(knn.fit_transform(df_num), columns=NUM_COLS)
-    print(f"  KNN     — NaN restants : {df_knn.isnull().sum().sum()}")
-
-    # --- Stratégie 3 : IterativeImputer (MICE) ---
-    it_imp = IterativeImputer(random_state=42, max_iter=10)
-    df_iter = pd.DataFrame(it_imp.fit_transform(df_num), columns=NUM_COLS)
-    print(f"  MICE    — NaN restants : {df_iter.isnull().sum().sum()}")
-
-    print("\n  → Stratégie retenue : IterativeImputer (MICE)")
-    return df_iter
+        mean_diff = np.mean(diffs) if diffs else 0
+        if mean_diff < 5:
+            mec = "MCAR — manquance aléatoire, indépendante des autres variables"
+        elif mean_diff < 20:
+            mec = "MAR  — manquance liée à d'autres variables observées"
+        else:
+            mec = "MNAR — manquance informative (liée à la valeur elle-même)"
+        print(f"      Mécanisme estimé : {mec}")
+        print(f"      Stratégie retenue : IterativeImputer (MICE)")
 
 
 # =============================================================================
@@ -344,283 +241,522 @@ def compare_imputation_strategies(df: pd.DataFrame) -> pd.DataFrame:
 
 def handle_outliers(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Traite les outliers par catégorie (Papier, Plastique, Verre, Métal).
+    Nettoyage complet des outliers en 3 étapes ordonnées.
 
-    Chaque matériau ayant ses propres caractéristiques physiques, les bornes
-    IQR sont calculées séparément par groupe pour éviter les fausses corrections.
-    Les lignes sans catégorie connue (NaN Categorie) utilisent un IQR global.
+    ══════════════════════════════════════════════════════════════
+    ÉTAPE A — Valeurs physiquement impossibles → NaN
+    ══════════════════════════════════════════════════════════════
+    Ces valeurs sont des erreurs certaines indépendamment
+    de la catégorie. On les marque NaN avant tout calcul IQR
+    pour ne pas biaiser les bornes de winsorization.
 
-    Stratégie par colonne :
-    ─────────────────────────────────────────────────────────────
-    Poids        : négatifs → NaN (impossible physiquement)
-                   puis Winsorization IQR par catégorie
+    Poids < 0        : 104 lignes (impossible, un poids est > 0)
+    Poids > 1000     : 31 lignes Verre (jusqu'à 2334 kg → erreur)
+    Volume < 0       : 245 lignes (impossible)
+    Opacite == 55.0  : 93 lignes — VALEUR SENTINELLE identifiée
+                       (exactement 55.0 dans toutes les catégories,
+                       aucune valeur entre 1.0 et 55.0 → code capteur)
+    Opacite > 1      : 4 lignes restantes après sentinelle
+                       (opacité physiquement ∈ [0, 1])
+    Prix_Revente < 0 : 10 lignes
+    Prix_Revente > 1000 : 52 lignes (jusqu'à 9 999€ pour des déchets)
 
-    Volume       : négatifs → NaN (impossible physiquement)
-                   puis Winsorization IQR par catégorie
+    ══════════════════════════════════════════════════════════════
+    ÉTAPE B — Winsorization IQR × 1.5 PAR CATÉGORIE
+    ══════════════════════════════════════════════════════════════
+    Chaque matériau a ses propres plages physiques. Un poids de
+    500 kg est normal pour du Verre mais aberrant pour du Papier.
+    → Les bornes IQR sont calculées SÉPARÉMENT par catégorie.
+    → Les lignes sans catégorie utilisent l'IQR global.
 
-    Conductivite : 0.0 → NaN pour Papier/Plastique/Verre
-                   (valeur sentinelle : seul le Métal est conducteur)
-                   Métal : aucun outlier → pas de clipping
+    Colonnes traitées : Poids, Volume, Opacite, Prix_Revente
 
-    Opacite      : Winsorization IQR par catégorie
-
-    Rigidite     : aucun traitement (plage [1–10] propre)
-
-    Prix_Revente : négatifs → NaN, valeurs > 1000 → NaN
-                   puis Winsorization IQR par catégorie
-    ─────────────────────────────────────────────────────────────
+    ══════════════════════════════════════════════════════════════
+    ÉTAPE C — Colonnes sans winsorization
+    ══════════════════════════════════════════════════════════════
+    Conductivite :
+      • Papier / Plastique / Verre : exactement 0.0 → CORRECT
+        (matériaux non conducteurs, pas une erreur)
+      • Métal : [0.80 – 1.0], 198 NaN → imputés par MICE à l'étape 5
+        ATTENTION : ne pas mettre 0.0 en NaN pour Métal (valeur hors plage)
+    Rigidite :
+      • Valeurs entières dans [1, 2, 3, 4, 5, 7, 8, 9, 10]
+      • Aucun outlier, plage propre → aucun traitement
     """
     print("\n" + "=" * 60)
     print("TRAITEMENT DES OUTLIERS (PAR CATÉGORIE)")
     print("=" * 60)
 
     df_clean = df.copy()
-    categories = df_clean[TARGET_COL].dropna().unique()
 
-    def winsorize_by_category(df_in, col, factor=1.5):
+    # ─────────────────────────────────────────────────────────────────────
+    # Fonction interne : Winsorization IQR par catégorie
+    # ─────────────────────────────────────────────────────────────────────
+    def winsorize_by_category(df_in: pd.DataFrame, col: str,
+                              factor: float = 1.5) -> tuple:
+        """
+        Clipping IQR × factor par groupe catégorie, puis IQR global
+        pour les lignes sans catégorie connue.
+
+        Retourne (df_modifié, n_total_valeurs_clippées).
+        """
         total_clipped = 0
-        for cat in categories:
-            mask_cat = df_in[TARGET_COL] == cat
-            subset = df_in.loc[mask_cat, col].dropna()
-            if subset.empty:
-                continue
-            Q1 = subset.quantile(0.25)
-            Q3 = subset.quantile(0.75)
-            IQR = Q3 - Q1
-            lower = Q1 - factor * IQR
-            upper = Q3 + factor * IQR
-            before = df_in.loc[mask_cat, col].copy()
-            df_in.loc[mask_cat, col] = df_in.loc[mask_cat, col].clip(lower, upper)
-            clipped = (before != df_in.loc[mask_cat, col]).sum()
-            total_clipped += clipped
-            print(f"    {cat:12s}: bornes [{lower:.2f}, {upper:.2f}] "
-                  f"→ {clipped} outliers clippés")
 
-        mask_nan_cat = df_in[TARGET_COL].isna()
-        if mask_nan_cat.any():
-            subset_all = df_in.loc[~mask_nan_cat, col].dropna()
-            Q1 = subset_all.quantile(0.25)
-            Q3 = subset_all.quantile(0.75)
+        # ── Par catégorie connue ──────────────────────────────────────
+        for cat in sorted(df_in[TARGET_COL].dropna().unique()):
+            mask_cat = df_in[TARGET_COL] == cat
+            subset   = df_in.loc[mask_cat, col].dropna()
+            if len(subset) < 4:
+                continue
+
+            Q1  = subset.quantile(0.25)
+            Q3  = subset.quantile(0.75)
             IQR = Q3 - Q1
-            lower_g = Q1 - factor * IQR
-            upper_g = Q3 + factor * IQR
-            before = df_in.loc[mask_nan_cat, col].copy()
-            df_in.loc[mask_nan_cat, col] = df_in.loc[mask_nan_cat, col].clip(lower_g, upper_g)
-            clipped_g = (before != df_in.loc[mask_nan_cat, col]).sum()
-            total_clipped += clipped_g
-            print(f"    {'(sans catégorie)':12s}: bornes [{lower_g:.2f}, {upper_g:.2f}] "
-                  f"→ {clipped_g} outliers clippés (IQR global)")
+            lo  = Q1 - factor * IQR
+            hi  = Q3 + factor * IQR
+
+            avant  = df_in.loc[mask_cat, col].copy()
+            df_in.loc[mask_cat, col] = df_in.loc[mask_cat, col].clip(lo, hi)
+            n_clip = int((avant != df_in.loc[mask_cat, col]).sum())
+            total_clipped += n_clip
+            print(f"    {cat:12s}: Q1={Q1:7.2f}  Q3={Q3:7.2f}  "
+                  f"IQR={IQR:7.2f}  bornes [{lo:.2f}, {hi:.2f}]  "
+                  f"→ {n_clip} clippés")
+
+        # ── Lignes sans catégorie → IQR global ───────────────────────
+        mask_no_cat = df_in[TARGET_COL].isna()
+        if mask_no_cat.any():
+            ref    = df_in.loc[~mask_no_cat, col].dropna()
+            Q1g    = ref.quantile(0.25)
+            Q3g    = ref.quantile(0.75)
+            IQRg   = Q3g - Q1g
+            lo_g   = Q1g - factor * IQRg
+            hi_g   = Q3g + factor * IQRg
+            avant  = df_in.loc[mask_no_cat, col].copy()
+            df_in.loc[mask_no_cat, col] = df_in.loc[mask_no_cat, col].clip(lo_g, hi_g)
+            n_clip_g = int((avant != df_in.loc[mask_no_cat, col]).sum())
+            total_clipped += n_clip_g
+            print(f"    {'(sans cat.)':12s}: IQR global  "
+                  f"bornes [{lo_g:.2f}, {hi_g:.2f}]  → {n_clip_g} clippés")
 
         return df_in, total_clipped
 
-    # 1. POIDS
-    print("\n  [Poids]")
-    n_neg = (df_clean["Poids"] < 0).sum()
+    # ═════════════════════════════════════════════════════════════════════
+    # ÉTAPE A : Nettoyage physique
+    # ═════════════════════════════════════════════════════════════════════
+    print("\n  ── ÉTAPE A : Valeurs physiquement impossibles → NaN ──")
+
+    # Poids négatif
+    n = int((df_clean["Poids"] < 0).sum())
     df_clean.loc[df_clean["Poids"] < 0, "Poids"] = np.nan
-    print(f"    {n_neg} valeurs négatives remplacées par NaN")
-    df_clean, n = winsorize_by_category(df_clean, "Poids")
-    print(f"    → Total clippé après winsorization : {n}")
+    print(f"\n  [Poids]  {n} valeurs < 0 remplacées par NaN")
 
-    # 2. VOLUME
-    print("\n  [Volume]")
-    n_neg = (df_clean["Volume"] < 0).sum()
+    # Poids > 1000 (uniquement Verre, jusqu'à 2334 kg)
+    n2 = int((df_clean["Poids"] > 1000).sum())
+    df_clean.loc[df_clean["Poids"] > 1000, "Poids"] = np.nan
+    print(f"  [Poids]  {n2} valeurs > 1000 kg remplacées par NaN "
+          f"(Verre : erreurs de pesée)")
+
+    # Volume négatif
+    n = int((df_clean["Volume"] < 0).sum())
     df_clean.loc[df_clean["Volume"] < 0, "Volume"] = np.nan
-    print(f"    {n_neg} valeurs négatives remplacées par NaN")
+    print(f"\n  [Volume] {n} valeurs < 0 remplacées par NaN")
+
+    # Opacite == 55.0 (valeur sentinelle capteur, exacte dans toutes catégories)
+    n_sent = int((df_clean["Opacite"] == OPACITE_SENTINELLE).sum())
+    df_clean.loc[df_clean["Opacite"] == OPACITE_SENTINELLE, "Opacite"] = np.nan
+    print(f"\n  [Opacite] {n_sent} valeurs sentinelles (==55.0) → NaN")
+
+    # Opacite > 1 restantes (erreurs de mesure, opacité ∈ [0,1])
+    n_sup1 = int((df_clean["Opacite"] > 1).sum())
+    df_clean.loc[df_clean["Opacite"] > 1, "Opacite"] = np.nan
+    print(f"  [Opacite] {n_sup1} valeurs > 1 restantes → NaN "
+          f"(opacité physiquement ∈ [0,1])")
+
+    # Prix négatif
+    n = int((df_clean["Prix_Revente"] < 0).sum())
+    df_clean.loc[df_clean["Prix_Revente"] < 0, "Prix_Revente"] = np.nan
+    print(f"\n  [Prix_Revente] {n} valeurs < 0 remplacées par NaN")
+
+    # Prix > 1000 (jusqu'à 9 999 € — aberrant pour des déchets)
+    n = int((df_clean["Prix_Revente"] > PRIX_MAX_VALIDE).sum())
+    df_clean.loc[df_clean["Prix_Revente"] > PRIX_MAX_VALIDE, "Prix_Revente"] = np.nan
+    print(f"  [Prix_Revente] {n} valeurs > {PRIX_MAX_VALIDE:.0f} € remplacées par NaN")
+
+    # ═════════════════════════════════════════════════════════════════════
+    # ÉTAPE B : Winsorization IQR × 1.5 par catégorie
+    # ═════════════════════════════════════════════════════════════════════
+    print("\n  ── ÉTAPE B : Winsorization IQR × 1.5 par catégorie ──")
+
+    print("\n  [Poids]")
+    df_clean, n = winsorize_by_category(df_clean, "Poids")
+    print(f"    Total clippés : {n}")
+
+    print("\n  [Volume]")
     df_clean, n = winsorize_by_category(df_clean, "Volume")
-    print(f"    → Total clippé après winsorization : {n}")
+    print(f"    Total clippés : {n}")
 
-    # 3. CONDUCTIVITE
-    print("\n  [Conductivite]")
-    mask_sentinel = (
-        (df_clean["Conductivite"] == 0.0) &
-        (df_clean[TARGET_COL] != "Métal")
-    )
-    n_sent = mask_sentinel.sum()
-    df_clean.loc[mask_sentinel, "Conductivite"] = np.nan
-    print(f"    {n_sent} valeurs sentinelles 0.0 (Papier/Plastique/Verre) → NaN")
-    print(f"    Métal [0.7–1.0] : 0 outlier détecté → pas de clipping")
-
-    # 4. OPACITE
     print("\n  [Opacite]")
     df_clean, n = winsorize_by_category(df_clean, "Opacite")
-    print(f"    → Total clippé après winsorization : {n}")
+    print(f"    Total clippés : {n}")
 
-    # 5. RIGIDITE
-    print("\n  [Rigidite] → 0 outlier détecté, plage [1–10] propre — aucun traitement")
-
-    # 6. PRIX_REVENTE
     print("\n  [Prix_Revente]")
-    n_neg = (df_clean["Prix_Revente"] < 0).sum()
-    n_sent = (df_clean["Prix_Revente"] > 1000).sum()
-    df_clean.loc[df_clean["Prix_Revente"] < 0, "Prix_Revente"] = np.nan
-    df_clean.loc[df_clean["Prix_Revente"] > 1000, "Prix_Revente"] = np.nan
-    print(f"    {n_neg} valeurs négatives remplacées par NaN")
-    print(f"    {n_sent} valeurs sentinelles > 1000 remplacées par NaN")
     df_clean, n = winsorize_by_category(df_clean, "Prix_Revente")
-    print(f"    → Total clippé après winsorization : {n}")
+    print(f"    Total clippés : {n}")
 
-    print("\n  " + "-" * 40)
-    print("  NaN après traitement des outliers :")
+    # ═════════════════════════════════════════════════════════════════════
+    # ÉTAPE C : Colonnes sans traitement
+    # ═════════════════════════════════════════════════════════════════════
+    print("\n  ── ÉTAPE C : Colonnes sans traitement ──")
+    print("  [Conductivite]")
+    print("    Papier/Plastique/Verre : 0.0 → valeur CORRECTE (non conducteurs)")
+    print("    Métal : [0.80–1.0], NaN présents → seront imputés par MICE")
+    cond_nan_metal = int(
+        df_clean[df_clean[TARGET_COL] == "Métal"]["Conductivite"].isna().sum()
+    )
+    print(f"    NaN Conductivite pour Métal : {cond_nan_metal}")
+
+    print("  [Rigidite] → valeurs entières [1–10] propres, 0 outlier")
+
+    # ═════════════════════════════════════════════════════════════════════
+    # BILAN
+    # ═════════════════════════════════════════════════════════════════════
+    print("\n  ── Bilan NaN après traitement des outliers ──")
     for col in NUM_COLS:
-        print(f"    {col:15s}: {df_clean[col].isna().sum()} NaN")
+        n_nan = int(df_clean[col].isna().sum())
+        pct   = n_nan / len(df_clean) * 100
+        flag  = " ← sera imputé par MICE" if n_nan > 0 else ""
+        print(f"    {col:15s}: {n_nan:5d} NaN ({pct:.1f}%){flag}")
 
     return df_clean
 
 
 # =============================================================================
-# 5. ENCODAGE ET FEATURE ENGINEERING
+# 5. COMPARAISON DES STRATÉGIES D'IMPUTATION
+# =============================================================================
+
+def compare_imputation_strategies(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Compare 3 stratégies d'imputation et retourne le résultat MICE.
+
+    Stratégie 1 — Médiane
+    ─────────────────────
+    Chaque NaN est remplacé par la médiane de sa colonne.
+    + Rapide, robuste aux outliers résiduels
+    − Ignore totalement les corrélations entre colonnes
+    − Introduit le même biais pour tous les NaN d'une colonne
+
+    Stratégie 2 — KNN Imputer (k=5)
+    ─────────────────────────────────
+    Chaque NaN est remplacé par la moyenne des k voisins les plus proches
+    (similarité calculée sur les colonnes observées).
+    + Exploite la structure locale des données
+    − Coûteux en mémoire (O(n²) distances) sur 10 000+ lignes
+    − Sensible au choix de k
+
+    Stratégie 3 — MICE (IterativeImputer)
+    ───────────────────────────────────────
+    Chaque colonne avec NaN est modélisée par une régression sur les autres.
+    Le processus itère jusqu'à convergence.
+    + Capture les corrélations entre toutes les variables
+    + Adapté aux mécanismes MAR et MNAR identifiés
+    + Résultat cohérent avec la structure jointe des données
+    − Plus lent (10 itérations ici)
+    − Moins stable si très peu de données disponibles
+
+    Pourquoi MICE est retenu
+    ─────────────────────────
+    Les variables physiques sont corrélées par catégorie :
+    ex. Poids ↑ ↔ Rigidite ↑ ↔ Prix_Revente ↑ pour le Métal.
+    MICE capture ces relations et produit des imputations réalistes.
+    """
+    print("\n" + "=" * 60)
+    print("COMPARAISON DES STRATÉGIES D'IMPUTATION")
+    print("=" * 60)
+
+    df_num = df[NUM_COLS].copy()
+    nan_total = int(df_num.isnull().sum().sum())
+    print(f"  NaN à imputer (toutes colonnes) : {nan_total}")
+    for col in NUM_COLS:
+        n = int(df_num[col].isnull().sum())
+        if n > 0:
+            print(f"    {col:15s}: {n} NaN")
+
+    # ── Stratégie 1 : Médiane ─────────────────────────────────────────
+    # CORRECTION BUG 4 : ne pas utiliser fillna(inplace=True) sur une slice
+    # pandas ≥ 2.0 ignore silencieusement cette opération
+    df_median = df_num.copy()
+    for col in NUM_COLS:
+        median_val = df_median[col].median()
+        df_median[col] = df_median[col].fillna(median_val)   # ← affectation directe
+    print(f"\n  [1] Médiane       — NaN restants : {df_median.isnull().sum().sum()}")
+    print(f"      + Rapide, robuste aux outliers résiduels")
+    print(f"      − Ignore les corrélations inter-colonnes")
+
+    # ── Stratégie 2 : KNN Imputer ─────────────────────────────────────
+    knn    = KNNImputer(n_neighbors=5)
+    df_knn = pd.DataFrame(knn.fit_transform(df_num), columns=NUM_COLS)
+    print(f"\n  [2] KNN (k=5)     — NaN restants : {df_knn.isnull().sum().sum()}")
+    print(f"      + Exploite la similarité locale entre lignes")
+    print(f"      − Coûteux sur grand dataset (O(n²) distances)")
+
+    # ── Stratégie 3 : MICE ────────────────────────────────────────────
+    mice    = IterativeImputer(random_state=42, max_iter=10, tol=1e-3)
+    df_iter = pd.DataFrame(mice.fit_transform(df_num), columns=NUM_COLS)
+    print(f"\n  [3] MICE          — NaN restants : {df_iter.isnull().sum().sum()}")
+    print(f"      + Modélise chaque variable par régression sur les autres")
+    print(f"      + Respecte les corrélations MAR/MNAR détectées")
+
+    print(f"\n  → Stratégie retenue : MICE (IterativeImputer) ✓")
+
+    # Vérification post-imputation : les moyennes par catégorie sont-elles cohérentes ?
+    df_check = df[[TARGET_COL]].copy()
+    for col in NUM_COLS:
+        df_check[col] = df_iter[col].values
+    print("\n  Vérification cohérence post-imputation (moyennes par catégorie) :")
+    labeled = df_check.dropna(subset=[TARGET_COL])
+    print(labeled.groupby(TARGET_COL)[NUM_COLS].mean().round(3).to_string())
+
+    return df_iter
+
+
+# =============================================================================
+# 6. VISUALISATION POST-NETTOYAGE
+# =============================================================================
+
+def plot_after_cleaning(df_clean: pd.DataFrame) -> None:
+    """
+    Sauvegarde les boxplots APRÈS nettoyage (fig05).
+    Permet de comparer visuellement avec fig04 (avant nettoyage).
+    """
+    labeled = df_clean.dropna(subset=[TARGET_COL])
+    fig, axes = plt.subplots(2, 3, figsize=(16, 10))
+    for ax, col in zip(axes.flatten(), NUM_COLS):
+        labeled.boxplot(column=col, by=TARGET_COL, ax=ax)
+        ax.set_title(col); ax.set_xlabel("")
+    plt.suptitle("Boxplots par catégorie — APRÈS nettoyage")
+    plt.tight_layout()
+    plt.savefig(os.path.join(FIGURES_DIR,
+                             "fig05_boxplots_par_cat_propres.png"), dpi=120)
+    plt.close()
+    print("  ✓ fig05 sauvegardé")
+
+
+# =============================================================================
+# 7. ENCODAGE ET NORMALISATION
 # =============================================================================
 
 def encode_and_scale(df: pd.DataFrame):
     """
-    Encode les variables catégorielles et normalise les variables numériques.
+    Encode les variables catégorielles et normalise les numériques.
 
-    Returns
-    -------
-    df_final : pd.DataFrame — dataset prêt pour la modélisation
-    scaler, ohe, le : objets encodeurs sauvegardés dans PROCESSED_DIR
+    1. Label Encoding de la cible
+    ────────────────────────────
+    Categorie → entier : Métal=0, Papier=1, Plastique=2, Verre=3
+    Les lignes avec Categorie NaN reçoivent Categorie_enc = NaN
+    (exclues du split supervisé, utilisables en semi-supervisé)
+
+    2. One-Hot Encoding de Source
+    ──────────────────────────────
+    Les NaN de Source sont remplacés par "Inconnu" avant l'OHE.
+    handle_unknown="ignore" → les nouvelles modalités en prod
+    donnent un vecteur de zéros (pas d'erreur).
+    Résultat : 5 colonnes binaires Source_*
+
+    3. StandardScaler sur les 6 colonnes numériques
+    ─────────────────────────────────────────────────
+    Chaque colonne est centrée (mean=0) et réduite (std=1).
+    Nécessaire car les amplitudes sont très différentes :
+    Poids [0–300], Conductivite [0–1], Prix_Revente [0–30]
+    → Sans scaling, un KNN ou SVM serait dominé par Poids.
+
+    Objets sauvegardés via joblib
+    ──────────────────────────────
+    scaler.pkl / onehot_encoder.pkl / label_encoder.pkl
+    → Indispensables pour transformer les nouvelles données
+      avec les MÊMES paramètres (mean, std, catégories OHE)
     """
     print("\n" + "=" * 60)
     print("ENCODAGE ET NORMALISATION")
     print("=" * 60)
+
     df_enc = df.copy()
 
-    # --- Label Encoding de la cible ---
+    # ── 1. Label Encoding de la cible ─────────────────────────────────
     le = LabelEncoder()
     mask_labeled = df_enc[TARGET_COL].notna()
     df_enc["Categorie_enc"] = np.nan
     df_enc.loc[mask_labeled, "Categorie_enc"] = le.fit_transform(
         df_enc.loc[mask_labeled, TARGET_COL]
     )
-    print(f"  Classes encodées : {list(le.classes_)}")
+    mapping = dict(zip(le.classes_, le.transform(le.classes_)))
+    print(f"  LabelEncoder   : {mapping}")
 
-    # --- One-Hot Encoding de Source ---
+    # ── 2. One-Hot Encoding de Source ─────────────────────────────────
     df_enc[CAT_COL] = df_enc[CAT_COL].fillna("Inconnu")
-    ohe = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
-    ohe.fit(df_enc[[CAT_COL]])
-    print(f"  OHE Source — {len(ohe.categories_[0])} catégories")
+    ohe      = OneHotEncoder(handle_unknown="ignore", sparse_output=False)
+    ohe_arr  = ohe.fit_transform(df_enc[[CAT_COL]])
+    ohe_cols = [f"Source_{c}" for c in ohe.categories_[0]]
+    df_ohe   = pd.DataFrame(ohe_arr, columns=ohe_cols, index=df_enc.index)
+    df_enc   = pd.concat([df_enc, df_ohe], axis=1)
+    print(f"  OneHotEncoder  : {ohe_cols}")
 
-    # --- Scaling des colonnes numériques ---
+    # ── 3. StandardScaler ─────────────────────────────────────────────
     scaler = StandardScaler()
     df_enc[NUM_COLS] = scaler.fit_transform(df_enc[NUM_COLS])
     print(f"  StandardScaler appliqué sur : {NUM_COLS}")
+    for col, m, s in zip(NUM_COLS, scaler.mean_.round(3), scaler.scale_.round(3)):
+        print(f"    {col:15s}: mean={m:8.3f}  std={s:.3f}")
 
-    # --- Sauvegarde des encodeurs ---
+    # ── Sauvegarde ────────────────────────────────────────────────────
     joblib.dump(scaler, os.path.join(PROCESSED_DIR, "scaler.pkl"))
-    joblib.dump(ohe, os.path.join(PROCESSED_DIR, "onehot_encoder.pkl"))
-    joblib.dump(le, os.path.join(PROCESSED_DIR, "label_encoder.pkl"))
+    joblib.dump(ohe,    os.path.join(PROCESSED_DIR, "onehot_encoder.pkl"))
+    joblib.dump(le,     os.path.join(PROCESSED_DIR, "label_encoder.pkl"))
     print("  ✓ scaler.pkl, onehot_encoder.pkl, label_encoder.pkl sauvegardés")
 
     return df_enc, scaler, ohe, le
 
 
 # =============================================================================
-# 6. SPLIT TRAIN / VAL / TEST
+# 8. SPLIT TRAIN / VAL / TEST (70 / 15 / 15)
 # =============================================================================
 
 def split_data(df: pd.DataFrame):
     """
-    Split stratifié 70 / 15 / 15 sur les lignes labelisées.
+    Split stratifié 70 / 15 / 15 sur les lignes labellisées uniquement.
 
-    Returns
-    -------
-    Tuple (X_train, X_val, X_test, y_train, y_val, y_test)
+    Stratifié → chaque split conserve la même proportion de chaque
+    catégorie que l'ensemble complet (pas de biais de sélection).
+
+    Les 514 lignes sans catégorie sont EXCLUES ici mais sauvegardées
+    dans clean_data.csv pour un usage semi-supervisé éventuel.
+
+    Double split
+    ─────────────
+    1er split : 85% train_val  |  15% test
+    2ème split : sur train_val → 82.35% train  |  17.65% val
+                 17.65% × 85% ≈ 15% du total → ratio 70/15/15 ✓
     """
     print("\n" + "=" * 60)
     print("SPLIT TRAIN / VAL / TEST (70 / 15 / 15)")
     print("=" * 60)
 
     df_labeled = df.dropna(subset=["Categorie_enc"]).copy()
-    X = df_labeled.drop(columns=[TARGET_COL, "Categorie_enc"])
+
+    # Exclure les colonnes non numériques du split
+    cols_drop = [TARGET_COL, "Categorie_enc", TEXT_COL]
+    X = df_labeled.drop(columns=[c for c in cols_drop if c in df_labeled.columns])
     y = df_labeled["Categorie_enc"].astype(int).values
 
-    # 1er split : 85% train_val / 15% test
+    print(f"  Lignes labellisées : {len(df_labeled)}")
+    print(f"  Features (X)       : {X.shape[1]} colonnes")
+
+    # ── Split 1 : 85% train_val | 15% test ────────────────────────────
     sss1 = StratifiedShuffleSplit(n_splits=1, test_size=0.15, random_state=42)
-    train_val_idx, test_idx = next(sss1.split(X, y))
+    tv_idx, test_idx = next(sss1.split(X, y))
+    X_tv,    X_test  = X.iloc[tv_idx],    X.iloc[test_idx]
+    y_tv,    y_test  = y[tv_idx],         y[test_idx]
 
-    X_tv, X_test = X.iloc[train_val_idx], X.iloc[test_idx]
-    y_tv, y_test = y[train_val_idx], y[test_idx]
-
-    # 2ème split : 70% train / 15% val (≈ 0.1765 de train_val)
+    # ── Split 2 : 70% train | 15% val ─────────────────────────────────
     sss2 = StratifiedShuffleSplit(n_splits=1, test_size=0.17647, random_state=42)
-    train_idx, val_idx = next(sss2.split(X_tv, y_tv))
+    tr_idx, val_idx  = next(sss2.split(X_tv, y_tv))
+    X_train, X_val   = X_tv.iloc[tr_idx], X_tv.iloc[val_idx]
+    y_train, y_val   = y_tv[tr_idx],      y_tv[val_idx]
 
-    X_train, X_val = X_tv.iloc[train_idx], X_tv.iloc[val_idx]
-    y_train, y_val = y_tv[train_idx], y_tv[val_idx]
+    # ── Tableau de vérification de la stratification ───────────────────
+    from sklearn.preprocessing import LabelEncoder as _LE
+    _le = _LE(); _le.fit(y)   # classes déjà encodées
+    classes = ["Métal(0)", "Papier(1)", "Plastique(2)", "Verre(3)"]
+    header  = f"  {'Split':<8} {'Total':>6}  " + "  ".join(f"{c:>12}" for c in classes)
+    print(f"\n{header}")
+    print("  " + "-" * (len(header) - 2))
+    for name, y_s in [("Train", y_train), ("Val", y_val), ("Test", y_test)]:
+        counts = [int((y_s == i).sum()) for i in range(4)]
+        pcts   = [f"{c}({c/len(y_s)*100:.0f}%)" for c in counts]
+        print(f"  {name:<8} {len(y_s):>6}  " + "  ".join(f"{p:>12}" for p in pcts))
 
-    print(f"  Train : {X_train.shape[0]} | Val : {X_val.shape[0]} | Test : {X_test.shape[0]}")
-
-    # Sauvegarde des splits
+    # ── Sauvegarde ────────────────────────────────────────────────────
     X_train.to_csv(os.path.join(PROCESSED_DIR, "X_train.csv"), index=False)
-    X_val.to_csv(os.path.join(PROCESSED_DIR, "X_val.csv"), index=False)
-    X_test.to_csv(os.path.join(PROCESSED_DIR, "X_test.csv"), index=False)
+    X_val.to_csv(  os.path.join(PROCESSED_DIR, "X_val.csv"),   index=False)
+    X_test.to_csv( os.path.join(PROCESSED_DIR, "X_test.csv"),  index=False)
     np.save(os.path.join(PROCESSED_DIR, "y_train.npy"), y_train)
-    np.save(os.path.join(PROCESSED_DIR, "y_val.npy"), y_val)
-    np.save(os.path.join(PROCESSED_DIR, "y_test.npy"), y_test)
-    print("  ✓ Splits sauvegardés dans data/processed/")
+    np.save(os.path.join(PROCESSED_DIR, "y_val.npy"),   y_val)
+    np.save(os.path.join(PROCESSED_DIR, "y_test.npy"),  y_test)
+    print("\n  ✓ 6 fichiers sauvegardés dans data/processed/")
 
     return X_train, X_val, X_test, y_train, y_val, y_test
 
 
 # =============================================================================
-# 7. PIPELINE PRINCIPAL
+# 9. PIPELINE PRINCIPAL
 # =============================================================================
 
-def run_preprocessing(raw_path: str = RAW_DATA_PATH,
-                      use_synthetic: bool = False) -> pd.DataFrame:
+def run_preprocessing(raw_path: str = RAW_DATA_PATH) -> pd.DataFrame:
     """
-    Exécute le pipeline complet de prétraitement.
+    Exécute le pipeline complet dans l'ordre correct.
 
-    Ordre important :
-    outliers → imputation → sauvegarde brute → scaling → splits
+    ORDRE CRITIQUE
+    ─────────────────────────────────────────────────────────────
+    outliers AVANT imputation
+    → Si on imputait en premier, les outliers (Poids=-99, Prix=9999)
+      fausseraient les statistiques utilisées par MICE.
+
+    clean_data.csv sauvegardé AVANT scaling
+    → Le multimodal pipeline appliquera scaler.transform() lui-même.
+      Sauvegarder après scaling causerait une double normalisation.
+    ─────────────────────────────────────────────────────────────
     """
     print("\n" + "=" * 60)
-    print("PIPELINE COMPLET DE PRÉTRAITEMENT")
+    print("PIPELINE COMPLET — Eco-Smart Classifier (Module 1)")
     print("=" * 60)
 
     # 1. Chargement
-    df = load_data(path=raw_path, use_synthetic=use_synthetic)
+    df = load_data(path=raw_path)
 
-    # 2. Exploration
+    # 2. EDA
     explore_dataset(df)
 
     # 3. Analyse des manquances
     classify_missing(df)
 
-    # 4. Traitement des outliers EN PREMIER
+    # 4. Outliers (AVANT imputation)
     df = handle_outliers(df)
 
-    # 5. Imputation APRÈS outliers
-    df_imputed_num = compare_imputation_strategies(df)
+    # 5. Visualisation après nettoyage
+    plot_after_cleaning(df)
+
+    # 6. Imputation MICE
+    df_imputed = compare_imputation_strategies(df)
     for col in NUM_COLS:
-        df[col] = df_imputed_num[col].values
+        df[col] = df_imputed[col].values
 
-    # 6. ✅ Sauvegarder les données BRUTES (avant scaling)
-    #    → multimodal_pipeline.py lira ce fichier et appliquera
-    #      scaler.transform() UNE SEULE FOIS
-    clean_path_raw = os.path.join(PROCESSED_DIR, "clean_data.csv")
-    df_to_save = df.copy()
+    # 7. Sauvegarde BRUTE (avant scaling) — pour multimodal pipeline
     le_temp = LabelEncoder()
-    mask = df_to_save[TARGET_COL].notna()
-    df_to_save["Categorie_enc"] = np.nan
-    df_to_save.loc[mask, "Categorie_enc"] = le_temp.fit_transform(
-        df_to_save.loc[mask, TARGET_COL]
-    )
-    df_to_save.to_csv(clean_path_raw, index=False)
-    print(f"\n  ✅ clean_data.csv sauvegardé avec valeurs BRUTES (avant scaling)")
+    mask    = df[TARGET_COL].notna()
+    df["Categorie_enc"] = np.nan
+    df.loc[mask, "Categorie_enc"] = le_temp.fit_transform(df.loc[mask, TARGET_COL])
+    clean_path = os.path.join(PROCESSED_DIR, "clean_data.csv")
+    df.to_csv(clean_path, index=False)
+    print(f"\n  ✅ clean_data.csv sauvegardé (brut, avant scaling)")
 
-    # 7. Encodage + scaling (pour les splits sklearn)
+    # 8. Encodage + Scaling
     df_final, scaler, ohe, le = encode_and_scale(df)
 
-    # 8. Split (utilise df_final scalé)
+    # 9. Split
     split_data(df_final)
 
-    print(f"\n  Shape finale : {df_final.shape}")
-    print("\n  Vérification des moyennes par catégorie (valeurs brutes) :")
-    check = df_to_save.dropna(subset=["Categorie"])
-    print(check.groupby("Categorie")[
-        ["Conductivite", "Opacite", "Rigidite", "Poids"]
-    ].mean().round(3))
+    # 10. Résumé
+    print(f"\n{'=' * 60}")
+    print("RÉSUMÉ PIPELINE")
+    print(f"{'=' * 60}")
+    print(f"  Shape finale           : {df_final.shape}")
+    print(f"  Lignes labellisées     : {int(df[TARGET_COL].notna().sum())}")
+    print(f"  Lignes non labellisées : {int(df[TARGET_COL].isna().sum())}")
+    print(f"  Features finales       : {df_final.shape[1]} colonnes")
+    print("\n  Moyennes par catégorie (valeurs brutes, post-nettoyage) :")
+    check = df.dropna(subset=[TARGET_COL])
+    print(check.groupby(TARGET_COL)[NUM_COLS].mean().round(3).to_string())
+    print("\n  Pipeline terminé avec succès ✓")
 
     return df_final
 
@@ -628,6 +764,5 @@ def run_preprocessing(raw_path: str = RAW_DATA_PATH,
 # =============================================================================
 # POINT D'ENTRÉE
 # =============================================================================
-
 if __name__ == "__main__":
     run_preprocessing()

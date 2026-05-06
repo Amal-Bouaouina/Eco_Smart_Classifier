@@ -9,13 +9,13 @@ stages:
       size: 2586532
     - path: src/module_1_pretraitement/preprocessing.py
       hash: md5
-      md5: a0541ae6191d23202ac88be0948c2ba4
-      size: 26903
+      md5: 946a24159b8688c75abbe1e971aa5f20
+      size: 38169
     outs:
     - path: data/processed/clean_data.csv
       hash: md5
-      md5: bc2d4576dea6e9d86020e0ab031297f0
-      size: 2821266
+      md5: 0f30a37bf9022668dd4b54699c567bb8
+      size: 2714864
     - path: data/processed/label_encoder.pkl
       hash: md5
       md5: 7dabc0912c537f7b669bbb51f59f01dc
@@ -26,15 +26,15 @@ stages:
       size: 1144
     - path: data/processed/scaler.pkl
       hash: md5
-      md5: 1a29a74fd9e20cb423d123aa1156e98d
+      md5: 3ec7e1dc398fe45798366d2635a4fa41
       size: 1111
   nlp:
     cmd: py src/module_4_NLP/text_classifier.py
     deps:
     - path: data/processed/clean_data.csv
       hash: md5
-      md5: bc2d4576dea6e9d86020e0ab031297f0
-      size: 2821266
+      md5: 0f30a37bf9022668dd4b54699c567bb8
+      size: 2714864
     - path: src/module_4_NLP/text_classifier.py
       hash: md5
       md5: aa766fc337f3d5560dbd6b9fcc4dadb6
@@ -46,7 +46,7 @@ stages:
       size: 22707
     - path: models/nlp/tfidf_vectorizer.pkl
       hash: md5
-      md5: 24a16f63747f22aa4ba89b1db3195afa
+      md5: 51075feaf6e4198ae387ac2ca351e5cb
       size: 28824
     - path: reports/figures/fig11_nlp_comparison.png
       hash: md5
@@ -57,15 +57,15 @@ stages:
     deps:
     - path: data/processed/clean_data.csv
       hash: md5
-      md5: bc2d4576dea6e9d86020e0ab031297f0
-      size: 2821266
+      md5: 0f30a37bf9022668dd4b54699c567bb8
+      size: 2714864
     - path: data/processed/onehot_encoder.pkl
       hash: md5
       md5: 16f18a766682766c77023e3452267686
       size: 1144
     - path: data/processed/scaler.pkl
       hash: md5
-      md5: 1a29a74fd9e20cb423d123aa1156e98d
+      md5: 3ec7e1dc398fe45798366d2635a4fa41
       size: 1111
     - path: src/module_3_clustering/cluster_analysis.py
       hash: md5
@@ -74,23 +74,23 @@ stages:
     outs:
     - path: data/processed/clean_data_with_clusters.csv
       hash: md5
-      md5: d080fffe5067feffc8a8e1e31fd0e261
-      size: 990466
+      md5: c1e6ed02340c505f518b41a04c206cc3
+      size: 882855
     - path: reports/figures/fig08_elbow_method.png
       hash: md5
-      md5: 0312b26a5d7306b3a73a5b9751f88ba0
-      size: 52260
+      md5: 77106dc6c31e00d4a04d02c458ea9b8f
+      size: 53307
     - path: reports/figures/fig9_pca_clusters.png
       hash: md5
-      md5: 63dc59a2c0f5b7f0b0c1095520f76051
-      size: 179487
+      md5: c0fb7647e43b6940b0de0d445113a280
+      size: 149151
   modeling:
     cmd: py src/module_2_class_reg/train_models.py
     deps:
     - path: data/processed/clean_data.csv
       hash: md5
-      md5: bc2d4576dea6e9d86020e0ab031297f0
-      size: 2821266
+      md5: 0f30a37bf9022668dd4b54699c567bb8
+      size: 2714864
     - path: data/processed/label_encoder.pkl
       hash: md5
       md5: 7dabc0912c537f7b669bbb51f59f01dc
@@ -101,7 +101,7 @@ stages:
       size: 1144
     - path: data/processed/scaler.pkl
       hash: md5
-      md5: 1a29a74fd9e20cb423d123aa1156e98d
+      md5: 3ec7e1dc398fe45798366d2635a4fa41
       size: 1111
     - path: src/module_2_class_reg/train_models.py
       hash: md5
@@ -110,24 +110,24 @@ stages:
     outs:
     - path: data/processed/X_test.csv
       hash: md5
-      md5: 7be2ae079fb108f303a36f274187b5cf
-      size: 178659
+      md5: 2fedb26b2b9ad36b5b04a64e5554ceb8
+      size: 178349
     - path: data/processed/X_train.csv
       hash: md5
-      md5: 5d0372f3355b206d425d96f39b385e2d
-      size: 833087
+      md5: 6d49f8f303fe4bd55b5ef5d52c55801d
+      size: 831586
     - path: data/processed/X_val.csv
       hash: md5
-      md5: 8387274e67d16eb04f6abde32cb0fa2d
-      size: 178667
+      md5: 90f5436ba54c7f91f6d06a8f759f97d4
+      size: 178317
     - path: data/processed/test_features.csv
       hash: md5
-      md5: 7be2ae079fb108f303a36f274187b5cf
-      size: 178659
+      md5: 2fedb26b2b9ad36b5b04a64e5554ceb8
+      size: 178349
     - path: data/processed/train_features.csv
       hash: md5
-      md5: 5d0372f3355b206d425d96f39b385e2d
-      size: 833087
+      md5: 6d49f8f303fe4bd55b5ef5d52c55801d
+      size: 831586
     - path: data/processed/y_test.npy
       hash: md5
       md5: 818ea00302c0775dc6d8017e4e4656bc
@@ -142,63 +142,63 @@ stages:
       size: 6120
     - path: models/best_classifier.pkl
       hash: md5
-      md5: f31c9511318d48ba43ebb6a99b78c4cc
-      size: 861481
+      md5: 6a046d55754999dcc270c41432d4b14c
+      size: 319001
     - path: models/best_regressor.pkl
       hash: md5
-      md5: 6f70d1cc579778ca78a113eafdd2a206
-      size: 24076545
+      md5: 0b2bde8d395e434e3ebae509bebaac91
+      size: 6698625
     - path: models/num_feature_names.pkl
       hash: md5
       md5: 0a232aa0822a754e786508709d84f61e
       size: 203
     - path: reports/figures/confusion_matrix.png
       hash: md5
-      md5: 427777f1b847fe2294d25d377216f41d
-      size: 37904
+      md5: 05b0cfa39d277c651c22e9eb8cd5b06e
+      size: 37905
     - path: reports/figures/shap_importance.png
       hash: md5
-      md5: c311a508f200e640fe71edafcca588b7
-      size: 40672
+      md5: 594ea4d12998bfffb08a5b2b4a197132
+      size: 40654
   multimodal:
     cmd: py src/module_5_multimodal/fusion_pipeline.py
     deps:
     - path: data/processed/clean_data.csv
       hash: md5
-      md5: dbaf80cbf11cd5e7819f6784df3359cf
-      size: 2786741
+      md5: 0f30a37bf9022668dd4b54699c567bb8
+      size: 2714864
     - path: data/processed/onehot_encoder.pkl
       hash: md5
       md5: 16f18a766682766c77023e3452267686
       size: 1144
     - path: data/processed/scaler.pkl
       hash: md5
-      md5: c5bab2e6633270eb8c2c67af42b0a3c2
+      md5: 3ec7e1dc398fe45798366d2635a4fa41
       size: 1111
     - path: models/nlp/tfidf_vectorizer.pkl
       hash: md5
-      md5: 02495eea1ffb8b83390f4ea48d4da703
+      md5: 51075feaf6e4198ae387ac2ca351e5cb
       size: 28824
     - path: src/module_5_multimodal/fusion_pipeline.py
       hash: md5
-      md5: 700b7926376eab1caab0efc2a76edbd5
-      size: 15198
+      md5: d6dcb66266fd9a5ea7b077dd89ae0d73
+      size: 8437
     outs:
     - path: models/multimodal_classifier.pkl
       hash: md5
-      md5: 01948eb071fa7c30954d015942fae696
-      size: 23127
+      md5: 1f038e61a66e2385923bfe8fcace79c3
+      size: 1387785
   drift:
     cmd: py src/monitoring/drift_detection.py
     deps:
     - path: data/processed/test_features.csv
       hash: md5
-      md5: 415409b05c95d322852c0c6712b2a020
-      size: 178894
+      md5: 2fedb26b2b9ad36b5b04a64e5554ceb8
+      size: 178349
     - path: data/processed/train_features.csv
       hash: md5
-      md5: af4ba711a87ae7d30f42220423bf6909
-      size: 834181
+      md5: 6d49f8f303fe4bd55b5ef5d52c55801d
+      size: 831586
     - path: src/monitoring/drift_detection.py
       hash: md5
       md5: 6b34e5b04b3d6382ed971c76450bc9ee
@@ -206,5 +206,5 @@ stages:
     outs:
     - path: reports/drift_report.html
       hash: md5
-      md5: f7ae5f360f3734c2f68d40b96195c019
-      size: 3848456
+      md5: 31c31138ee9f3d957a375deb5dc6ebca
+      size: 3848711
