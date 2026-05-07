@@ -20,7 +20,10 @@ reports/
 reports/*.png
 reports/*.jpg
 reports/*.html
-
+monitoring/prometheus-3.11.3.windows-amd64/
+monitoring/grafana-13.0.1/
+src/monitoring/prometheus-3.11.3.windows-amd64/
+src/monitoring/grafana-13.0.1/
 # =========================
 # PYTHON
 # =========================

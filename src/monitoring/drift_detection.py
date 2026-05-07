@@ -1,7 +1,10 @@
 import sys
 import os
+import warnings
+warnings.filterwarnings("ignore")  # Supprimer les warnings numpy
+
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-import os
+
 import pandas as pd
 from evidently.report import Report
 from evidently.metric_preset import DataDriftPreset
@@ -24,7 +27,7 @@ def compute_drift(reference_df, current_df, numerical_features=None, categorical
     return report
 
 def main():
-    train_path = "data/processed/train_features.csv"
+    train_path = "data/processed/test_features_drifted.csv"
     test_path = "data/processed/test_features.csv"
     output_html = "reports/drift_report.html"
 
