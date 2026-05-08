@@ -1,47 +1,82 @@
 # =========================
-# DVC & ML ARTIFACTS
+# DVC & ML ARTIFACTS (ne pas versionner)
 # =========================
 
-# datasets
-data/
+# Données
 data/raw/
 data/processed/
+!data/raw/.gitkeep
+!data/processed/.gitkeep
 
-# models
+# Modèles
 models/
-models/**/*.pkl
-models/**/*.joblib
+!models/.gitkeep
+*.pkl
+*.joblib
 
 # MLflow
 mlruns/
 
-# reports / figures
+# Rapports / figures
 reports/
-reports/*.png
-reports/*.jpg
-reports/*.html
-monitoring/prometheus-3.11.3.windows-amd64/
-monitoring/grafana-13.0.1/
-src/monitoring/prometheus-3.11.3.windows-amd64/
-src/monitoring/grafana-13.0.1/
+*.png
+*.jpg
+*.html
+
+# Monitoring (dossiers volumineux)
+monitoring/prometheus-*.*.*.windows-amd64/
+monitoring/grafana-*.*.*/
+src/monitoring/prometheus-*.*.*.windows-amd64/
+src/monitoring/grafana-*.*.*/
+
 # =========================
 # PYTHON
 # =========================
 __pycache__/
 *.pyc
 *.pyo
+*.so
+.Python
+*.egg-info/
+*.egg
+dist/
+build/
 
 # =========================
-# ENV
+# ENVIRONNEMENTS VIRTUELLS
 # =========================
 .env
 .venv/
 venv/
+venv_new/
+venv_clean/
+venv_final/
 
 # =========================
-# OS / IDE
+# IDE / OS
 # =========================
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+*.swp
+*.swo
+*~
+
+# =========================
+# LOGS & TEMP
+# =========================
+*.log
+*.tmp
+*.bak
+logs/
+.dvc/cache/
+.dvc/tmp/
+
+# =========================
+# CREDENTIALS
+# =========================
+*.key
+*.pem
+secrets.json
+config.ini
