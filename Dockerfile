@@ -24,7 +24,7 @@ nltk.download('omw-1.4', quiet=True)"
 # Copier le code source
 COPY src/ ./src/
 COPY data/processed/ ./data/processed/
-COPY models/ ./models/
+RUN mkdir -p ./models
 
 # Créer les dossiers nécessaires
 RUN mkdir -p reports/figures logs
