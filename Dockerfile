@@ -7,12 +7,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     gcc g++ build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copier les requirements et installer
+# Copier requirements
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Télécharger les ressources NLTK
+# NLTK downloads
 RUN python -c "\
 import nltk; \
 nltk.download('punkt', quiet=True); \
@@ -21,15 +21,13 @@ nltk.download('stopwords', quiet=True); \
 nltk.download('wordnet', quiet=True); \
 nltk.download('omw-1.4', quiet=True)"
 
-# Copier le code source
+# Copier le code source seulement
 COPY src/ ./src/
-COPY data/processed/ ./data/processed/
-RUN mkdir -p ./models
 
-# Créer les dossiers nécessaires
-RUN mkdir -p reports/figures logs
+# Créer les dossiers vides
+RUN mkdir -p data/processed models reports/figures logs
 
-# __init__.py selon TA VRAIE structure visible dans VS Code
+# Créer __init__.py
 RUN touch src/__init__.py \
     src/api/__init__.py \
     src/application/__init__.py \
@@ -40,10 +38,6 @@ RUN touch src/__init__.py \
     src/module_5_multimodal/__init__.py \
     src/monitoring/__init__.py
 
-EXPOSE 8000
-EXPOSE 8001
-
-HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"
+EXPOSE 8000 8001
 
 CMD ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
