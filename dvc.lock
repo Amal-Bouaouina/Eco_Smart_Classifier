@@ -153,7 +153,7 @@ stages:
       size: 1111
     - path: models/nlp/tfidf_vectorizer.pkl
       hash: md5
-      md5: d1711706bdd605ccb600462420a59b12
+      md5: 40dd7a00f425d87230f0b0f97a43faaa
       size: 178312
     - path: src/module_5_multimodal/fusion_pipeline.py
       hash: md5
@@ -169,21 +169,21 @@ stages:
     deps:
     - path: data/processed/test_features.csv
       hash: md5
-      md5: afbe105a97b28286460e6a7ea295a252
-      size: 178012
+      md5: 2fedb26b2b9ad36b5b04a64e5554ceb8
+      size: 178349
     - path: data/processed/train_features.csv
       hash: md5
-      md5: d9d5c13ed0a396132d012fa06554bc7e
-      size: 829777
+      md5: 6d49f8f303fe4bd55b5ef5d52c55801d
+      size: 831586
     - path: src/monitoring/drift_detection.py
       hash: md5
-      md5: 260780d8046ad1582e452f3986dd8f30
-      size: 1584
+      md5: ecaa497ba074594c53141826b794592e
+      size: 1629
     outs:
     - path: reports/drift_report.html
       hash: md5
-      md5: b0e260ee158a3a1a7cc47fcc8b43f427
-      size: 3248698
+      md5: 1c376e18098558f6ceed492b72cf23fe
+      size: 3840787
   nlp:
     cmd: py src/module_4_NLP/text_classifier.py
     deps:
@@ -202,7 +202,7 @@ stages:
       size: 160755
     - path: models/nlp/tfidf_vectorizer.pkl
       hash: md5
-      md5: d1711706bdd605ccb600462420a59b12
+      md5: 40dd7a00f425d87230f0b0f97a43faaa
       size: 178312
     - path: reports/figures/fig11_nlp_comparison.png
       hash: md5
