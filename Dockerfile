@@ -2,17 +2,31 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
+# =========================
 # Dépendances système
+# =========================
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc g++ build-essential \
+    gcc \
+    g++ \
+    build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Copier requirements
+# =========================
+# Installer dépendances Python
+# =========================
 COPY requirements.txt .
+
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# NLTK downloads
+# =========================
+# Installer gdown explicitement (AJOUTEZ CECI)
+# =========================
+RUN pip install gdown
+
+# =========================
+# Télécharger ressources NLTK
+# =========================
 RUN python -c "\
 import nltk; \
 nltk.download('punkt', quiet=True); \
@@ -21,13 +35,29 @@ nltk.download('stopwords', quiet=True); \
 nltk.download('wordnet', quiet=True); \
 nltk.download('omw-1.4', quiet=True)"
 
-# Copier le code source seulement
+# =========================
+# Copier le code source
+# =========================
 COPY src/ ./src/
 
-# Créer les dossiers vides
-RUN mkdir -p data/processed models reports/figures logs
+# =========================
+# Copier le script de téléchargement
+# =========================
+COPY download_models.py .
 
+# =========================
+# Télécharger les modèles depuis Google Drive
+# =========================
+RUN python download_models.py
+
+# =========================
+# Créer dossiers nécessaires
+# =========================
+RUN mkdir -p reports/figures logs
+
+# =========================
 # Créer __init__.py
+# =========================
 RUN touch src/__init__.py \
     src/api/__init__.py \
     src/application/__init__.py \
@@ -38,6 +68,14 @@ RUN touch src/__init__.py \
     src/module_5_multimodal/__init__.py \
     src/monitoring/__init__.py
 
-EXPOSE 8000 8001
+# =========================
+# Exposer ports
+# =========================
+EXPOSE 8000 8501
 
-CMD ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# =========================
+# Lancer FastAPI + Streamlit
+# =========================
+CMD sh -c "\
+uvicorn src.api.app:app --host 0.0.0.0 --port 8000 & \
+streamlit run src/application/app_web.py --server.address 0.0.0.0 --server.port 8501"
